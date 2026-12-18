@@ -7,6 +7,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/xuemian168/domain-scanner.svg)](https://pkg.go.dev/github.com/xuemian168/domain-scanner)
 [![Go Report Card](https://goreportcard.com/badge/github.com/xuemian168/domain-scanner)](https://goreportcard.com/report/github.com/xuemian168/domain-scanner)
 [![codecov](https://codecov.io/gh/xuemian168/domain-scanner/branch/main/graph/badge.svg)](https://codecov.io/gh/xuemian168/domain-scanner)
+[![Mentioned in Awesome Go](https://awesome.re/mentioned-badge.svg)](https://github.com/avelino/awesome-go)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/xuemian168/domain-scanner.svg?style=social)](https://github.com/xuemian168/domain-scanner/stargazers)
 
