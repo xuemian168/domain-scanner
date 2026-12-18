@@ -24,14 +24,30 @@ type CheckerFunc func(string) (bool, []string, error)
 // Check implements Checker.
 func (f CheckerFunc) Check(d string) (bool, []string, error) { return f(d) }
 
-// NetworkChecker is the real Checker using DNS, WHOIS and SSL.
-var NetworkChecker Checker = CheckerFunc(domain.Check)
+// LifecycleChecker is a Checker that also reports a registered domain's
+// expiry, as published by the registry. Scans that list expiring domains use
+// it when the checker implements it.
+type LifecycleChecker interface {
+	CheckLifecycle(domain string) (available bool, signatures []string, life domain.Lifecycle, err error)
+}
+
+type networkChecker struct{}
+
+func (networkChecker) Check(d string) (bool, []string, error) { return domain.Check(d) }
+
+func (networkChecker) CheckLifecycle(d string) (bool, []string, domain.Lifecycle, error) {
+	return domain.CheckLifecycle(d)
+}
+
+// NetworkChecker is the real Checker: RDAP first, then DNS, WHOIS and SSL.
+var NetworkChecker Checker = networkChecker{}
 
 // Result is the check result for a single domain.
 type Result struct {
 	Domain     string
 	Available  bool
 	Signatures []string
+	Lifecycle  domain.Lifecycle // filled only by a LifecycleChecker
 	Err        error
 }
 
@@ -40,6 +56,7 @@ type Summary struct {
 	Checked    int64
 	Available  []string
 	Registered []string // collected only when ShowRegistered is set
+	Expiring   []Result // collected only when ExpiringDays is set, see Config.IsExpiring
 	Errors     int64
 	Canceled   bool
 }
@@ -106,6 +123,7 @@ func (s *Scan) Run(ctx context.Context, onResult func(Result)) (Summary, error) 
 	}()
 
 	var sum Summary
+	now := time.Now()
 	for r := range results {
 		s.collector.IncrementProcessed()
 		sum.Checked++
@@ -117,6 +135,9 @@ func (s *Scan) Run(ctx context.Context, onResult func(Result)) (Summary, error) 
 			sum.Available = append(sum.Available, r.Domain)
 		case s.cfg.ShowRegistered:
 			sum.Registered = append(sum.Registered, r.Domain)
+		}
+		if s.cfg.IsExpiring(r, now) {
+			sum.Expiring = append(sum.Expiring, r)
 		}
 		if onResult != nil {
 			onResult(r)
@@ -132,9 +153,9 @@ func (s *Scan) work(ctx context.Context, jobs <-chan string, results chan<- Resu
 			return
 		}
 		s.collector.IncrementActiveWorkers()
-		available, sigs, err := s.checker.Check(d)
+		r := s.check(d)
 		s.collector.DecrementActiveWorkers()
-		results <- Result{Domain: d, Available: available, Signatures: sigs, Err: err}
+		results <- r
 
 		if delay > 0 {
 			select {
@@ -144,4 +165,15 @@ func (s *Scan) work(ctx context.Context, jobs <-chan string, results chan<- Resu
 			}
 		}
 	}
+}
+
+// check asks for the lifecycle too when expiring domains are listed and the
+// checker can report it.
+func (s *Scan) check(d string) Result {
+	if lc, ok := s.checker.(LifecycleChecker); ok && s.cfg.ExpiringDays > 0 {
+		available, sigs, life, err := lc.CheckLifecycle(d)
+		return Result{Domain: d, Available: available, Signatures: sigs, Lifecycle: life, Err: err}
+	}
+	available, sigs, err := s.checker.Check(d)
+	return Result{Domain: d, Available: available, Signatures: sigs, Err: err}
 }

@@ -81,6 +81,7 @@ func runFlags(args []string) error {
 	delay := fs.Int("delay", def.DelayMs, "Delay between queries in milliseconds")
 	workers := fs.Int("workers", def.Workers, "Number of concurrent workers")
 	showRegistered := fs.Bool("show-registered", false, "Show registered domains in output")
+	expiring := fs.Int("expiring", 0, "List registered domains expiring within this many days (0: off)")
 	force := fs.Bool("force", false, "Skip performance warnings for large domain sets")
 	help := fs.Bool("h", false, "Show help information")
 	showVersion := fs.Bool("version", false, "Show version")
@@ -107,6 +108,7 @@ func runFlags(args []string) error {
 		Workers:        *workers,
 		DelayMs:        *delay,
 		ShowRegistered: *showRegistered,
+		ExpiringDays:   *expiring,
 	}
 	if *dictFile != "" {
 		words, err := generator.ReadDictionaryFile(*dictFile)
@@ -211,6 +213,8 @@ func printHelp() {
 	fmt.Println("  -delay int  Delay between queries in milliseconds (default: 1000)")
 	fmt.Println("  -workers int Number of concurrent workers (default: 10)")
 	fmt.Println("  -show-registered Show registered domains in output (default: false)")
+	fmt.Println("  -expiring int Also list registered domains that expire within this many days")
+	fmt.Println("              or are already being deleted (needs RDAP; .de/.ch/.li publish no date)")
 	fmt.Println("  -force      Skip performance warnings for large domain sets (default: false)")
 	fmt.Println("  -version    Show version")
 	fmt.Println("  -h          Show help information")
@@ -227,6 +231,8 @@ func printHelp() {
 	fmt.Println("     domain-scanner -dict words.txt -s .com")
 	fmt.Println("\n  6. Skip performance warning for large domain sets:")
 	fmt.Println("     domain-scanner -l 7 -s .li -p D -force")
+	fmt.Println("\n  7. Find words.txt .com names that expire within 30 days or are being deleted:")
+	fmt.Println("     domain-scanner -dict words.txt -s .com -expiring 30")
 	fmt.Println("\nTip: Press Ctrl+C during a scan to stop and save the results found so far.")
 }
 

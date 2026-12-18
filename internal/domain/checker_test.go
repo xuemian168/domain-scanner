@@ -237,7 +237,7 @@ func TestRDAPBootstrapFailureUsesFallback(t *testing.T) {
 func TestRDAPNetworkErrorReturnsUnknown(t *testing.T) {
 	fakeNet{rdap: rdapStatusHandler(http.StatusOK)}.install(t)
 	rdapServers["test"] = "http://127.0.0.1:1/" // nothing listens here
-	if got := rdapLookup("x.test"); got != rdapUnknown {
+	if got, _ := rdapLookup("x.test"); got != rdapUnknown {
 		t.Fatalf("got %v", got)
 	}
 }
