@@ -10,7 +10,7 @@ import (
 	"github.com/xuemian168/domain-scanner/internal/generator"
 )
 
-// 默认值与界限
+// Defaults and limits.
 const (
 	DefaultLength  = 3
 	DefaultSuffix  = ".li"
@@ -19,28 +19,28 @@ const (
 	DefaultDelayMs = 1000
 
 	MaxWorkers = 200
-	MaxLength  = 63 // DNS label 上限
+	MaxLength  = 63 // upper limit of a DNS label
 
-	// LargeScanThreshold 超过该候选数时提示性能风险
+	// LargeScanThreshold is the candidate count above which a performance warning is shown.
 	LargeScanThreshold = 1_000_000
 )
 
 var suffixRe = regexp.MustCompile(`^\.[a-z0-9-]+(\.[a-z0-9-]+)*$`)
 
-// Config 是一次扫描的完整配置，CLI、向导和 Web UI 共用
+// Config is the complete configuration of a scan, shared by the CLI, wizard and Web UI.
 type Config struct {
 	Length         int      `json:"length"`
 	Suffix         string   `json:"suffix"`
 	Pattern        string   `json:"pattern"`
 	Regex          string   `json:"regex"`
-	Words          []string `json:"-"`        // 字典模式的单词
-	DictName       string   `json:"dictName"` // 字典文件名，用于命令展示和输出文件名
+	Words          []string `json:"-"`        // words in dictionary mode
+	DictName       string   `json:"dictName"` // dictionary file name, used for command display and output file names
 	Workers        int      `json:"workers"`
 	DelayMs        int      `json:"delayMs"`
 	ShowRegistered bool     `json:"showRegistered"`
 }
 
-// DefaultConfig 返回与 CLI 默认参数一致的配置
+// DefaultConfig returns a configuration matching the CLI defaults.
 func DefaultConfig() Config {
 	return Config{
 		Length:  DefaultLength,
@@ -51,12 +51,12 @@ func DefaultConfig() Config {
 	}
 }
 
-// DictMode 是否为字典模式
+// DictMode reports whether the configuration is in dictionary mode.
 func (c Config) DictMode() bool {
 	return len(c.Words) > 0 || c.DictName != ""
 }
 
-// Normalized 返回规范化后的副本（后缀补点、小写、去空白）
+// Normalized returns a normalized copy (leading dot added to the suffix, lowercased, whitespace trimmed).
 func (c Config) Normalized() Config {
 	out := c
 	out.Suffix = strings.ToLower(strings.TrimSpace(out.Suffix))
@@ -67,7 +67,7 @@ func (c Config) Normalized() Config {
 	return out
 }
 
-// ValidateSuffix 校验规范化后的后缀
+// ValidateSuffix validates a normalized suffix.
 func ValidateSuffix(suffix string) error {
 	if !suffixRe.MatchString(suffix) {
 		return fmt.Errorf("invalid suffix %q (example: .com)", suffix)
@@ -75,7 +75,7 @@ func ValidateSuffix(suffix string) error {
 	return nil
 }
 
-// Validate 校验配置，返回面向用户的错误信息
+// Validate validates the configuration and returns user-facing error messages.
 func (c Config) Validate() error {
 	if err := ValidateSuffix(c.Suffix); err != nil {
 		return err
@@ -115,16 +115,16 @@ func (c Config) generatorOptions() generator.Options {
 	}
 }
 
-// Estimate 是扫描规模预估
+// Estimate is an estimate of the scan size.
 type Estimate struct {
-	Total     int64         `json:"total"` // 正则过滤前的候选数上限
-	Duration  time.Duration `json:"-"`     // 预计耗时（只计 delay，不含网络耗时）
+	Total     int64         `json:"total"` // upper bound of candidates before regex filtering
+	Duration  time.Duration `json:"-"`     // estimated duration (counts delay only, not network time)
 	DurationS float64       `json:"durationSeconds"`
 	LargeScan bool          `json:"largeScan"`
 	Command   string        `json:"command"`
 }
 
-// EstimateScan 估算扫描规模。调用前应先 Validate。
+// EstimateScan estimates the scan size. Call Validate first.
 func EstimateScan(c Config) Estimate {
 	total, _ := generator.SpaceSize(c.generatorOptions())
 	var d time.Duration
@@ -140,12 +140,12 @@ func EstimateScan(c Config) Estimate {
 	}
 }
 
-// Preview 返回正则过滤后的样例与匹配数量
+// Preview returns sample matches and the match count after regex filtering.
 func Preview(c Config, n int, budget time.Duration) (generator.SampleResult, error) {
 	return generator.Sample(c.generatorOptions(), n, budget)
 }
 
-// Command 生成等价的命令行，帮助用户学习 CLI 用法
+// Command builds the equivalent command line to help users learn the CLI.
 func (c Config) Command() string {
 	parts := []string{"domain-scanner"}
 	if c.DictMode() {
@@ -173,13 +173,13 @@ func (c Config) Command() string {
 	return strings.Join(parts, " ")
 }
 
-// shellQuote 优先使用双引号（与 README 示例一致，Windows 也能用），
-// 含 shell 特殊字符时退回单引号
+// shellQuote prefers double quotes (consistent with the README examples and usable on Windows),
+// falling back to single quotes when shell special characters are present.
 func shellQuote(s string) string {
 	if s != "" && !strings.ContainsAny(s, " \t\"'$`\\!*?[]{}()<>|&;^") {
 		return s
 	}
-	// 末尾的 $（正则锚点）在双引号中是安全的
+	// a trailing $ (regex anchor) is safe inside double quotes
 	if !strings.ContainsAny(strings.TrimSuffix(s, "$"), "\"$`\\!") {
 		return `"` + s + `"`
 	}
@@ -188,7 +188,7 @@ func shellQuote(s string) string {
 
 var unsafeFileChars = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
-// OutputFile 返回结果文件名；kind 为 "available" 或 "registered"
+// OutputFile returns the result file name; kind is "available" or "registered".
 func (c Config) OutputFile(kind string) string {
 	tld := strings.TrimPrefix(c.Suffix, ".")
 	if c.DictMode() {

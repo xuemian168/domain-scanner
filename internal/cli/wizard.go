@@ -12,8 +12,8 @@ import (
 
 var patternCodes = []string{"D", "d", "a"}
 
-// Wizard 通过逐步提问构建扫描配置，结束时打印等价命令。
-// 返回 ok=false 表示用户取消。
+// Wizard builds a scan configuration by asking step-by-step questions and prints the equivalent command at the end.
+// It returns ok=false if the user cancels.
 func Wizard(r *bufio.Reader) (cfg scanner.Config, ok bool, err error) {
 	p := NewPrompter(r)
 	cfg = scanner.DefaultConfig()

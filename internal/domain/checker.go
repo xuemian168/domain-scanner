@@ -1,7 +1,12 @@
+// Package domain decides whether a domain name is available for registration.
+//
+// It asks the registry over RDAP first. When no RDAP server is known or the
+// registry does not answer, it falls back to DNS, WHOIS and SSL signals.
 package domain
 
 import (
 	"crypto/tls"
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -10,6 +15,32 @@ import (
 	"github.com/xuemian168/domain-scanner/internal/reserved"
 
 	"github.com/likexian/whois"
+)
+
+// Errors returned by Check when the registry could not be asked. The domain
+// is not reported as available, but it is not known to be registered either.
+var (
+	// ErrRegistryRefused means the registry rate-limited or refused the query.
+	ErrRegistryRefused = errors.New("registry refused the query (rate limited); slow down and retry later")
+	// ErrNoAnswer means no RDAP or WHOIS server answered.
+	ErrNoAnswer = errors.New("no RDAP or WHOIS answer; status unknown")
+)
+
+// Network seams, replaced in tests.
+var (
+	lookupNS   = net.LookupNS
+	lookupIP   = net.LookupIP
+	lookupMX   = net.LookupMX
+	whoisQuery = whois.Whois
+	hasTLSCert = func(domain string) bool {
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", domain+":443",
+			&tls.Config{InsecureSkipVerify: true}) // only checks that a certificate is served
+		if err != nil {
+			return false
+		}
+		defer conn.Close()
+		return len(conn.ConnectionState().PeerCertificates) > 0
+	}
 )
 
 var (
@@ -233,23 +264,26 @@ func initIndicatorMaps() {
 	})
 }
 
+// CheckDomainSignatures collects registration evidence for domain from DNS
+// (NS, A, MX), WHOIS and the TLS certificate on port 443. It is the fallback
+// used when the registry cannot be asked over RDAP.
 func CheckDomainSignatures(domain string) ([]string, error) {
 	var signatures []string
 
 	// 1. Check DNS NS records
-	nsRecords, err := net.LookupNS(domain)
+	nsRecords, err := lookupNS(domain)
 	if err == nil && len(nsRecords) > 0 {
 		signatures = append(signatures, "DNS_NS")
 	}
 
 	// 2. Check DNS A records
-	ipRecords, err := net.LookupIP(domain)
+	ipRecords, err := lookupIP(domain)
 	if err == nil && len(ipRecords) > 0 {
 		signatures = append(signatures, "DNS_A")
 	}
 
 	// 3. Check DNS MX records
-	mxRecords, err := net.LookupMX(domain)
+	mxRecords, err := lookupMX(domain)
 	if err == nil && len(mxRecords) > 0 {
 		signatures = append(signatures, "DNS_MX")
 	}
@@ -263,9 +297,9 @@ func CheckDomainSignatures(domain string) ([]string, error) {
 			var result string
 			var err error
 			if server == "" {
-				result, err = whois.Whois(domain)
+				result, err = whoisQuery(domain)
 			} else {
-				result, err = whois.Whois(domain, server)
+				result, err = whoisQuery(domain, server)
 			}
 
 			if err == nil && result != "" {
@@ -294,36 +328,37 @@ func CheckDomainSignatures(domain string) ([]string, error) {
 			if i < maxRetries-1 {
 				// Calculate exponential delay: baseDelay * 2^i
 				delay := baseDelay * time.Duration(1<<i)
-				time.Sleep(delay)
+				sleep(delay)
 			}
 		}
 		if server != "" {
-			time.Sleep(1 * time.Second) // Delay before trying next server
+			sleep(1 * time.Second) // Delay before trying next server
 		}
 	}
 
 	// 5. Check SSL certificate with timeout
-	conn, err := tls.DialWithDialer(&net.Dialer{
-		Timeout: 5 * time.Second,
-	}, "tcp", domain+":443", &tls.Config{
-		InsecureSkipVerify: true,
-	})
-	if err == nil {
-		defer conn.Close()
-		state := conn.ConnectionState()
-		if len(state.PeerCertificates) > 0 {
-			signatures = append(signatures, "SSL")
-		}
+	if hasTLSCert(domain) {
+		signatures = append(signatures, "SSL")
 	}
 
 	return signatures, nil
 }
 
-// Check 一次性返回可用性和签名，避免重复的 DNS/WHOIS 查询
+// Check reports whether domain is available, together with the evidence used.
+//
+// Signatures are RESERVED_RULE (built-in reserved rules, no network query),
+// RDAP (registered according to the registry), or the fallback signals
+// DNS_NS, DNS_A, DNS_MX, WHOIS, RESERVED and SSL.
 func Check(domain string) (bool, []string, error) {
 	if reserved.IsReservedDomain(domain) {
-		// 命中本地保留规则（品牌词、技术前缀、TLD 规则），不发起网络查询
 		return false, []string{"RESERVED_RULE"}, nil
+	}
+
+	switch rdapLookup(domain) {
+	case rdapRegistered:
+		return false, []string{"RDAP"}, nil
+	case rdapFree:
+		return true, nil, nil
 	}
 
 	signatures, err := CheckDomainSignatures(domain)
@@ -338,33 +373,6 @@ func Check(domain string) (bool, []string, error) {
 	return available, signatures, err
 }
 
-func CheckDomainAvailability(domain string) (bool, error) {
-	// First check if domain is reserved by pattern or TLD rules
-	if reserved.IsReservedDomain(domain) {
-		return false, nil
-	}
-
-	signatures, err := CheckDomainSignatures(domain)
-	if err != nil {
-		return false, err
-	}
-
-	// Check for reserved signature
-	for _, sig := range signatures {
-		if sig == "RESERVED" {
-			return false, nil
-		}
-	}
-
-	// If any other signatures found, domain is registered
-	if len(signatures) > 0 {
-		return false, nil
-	}
-
-	// Final WHOIS check for availability
-	return checkWHOISAvailability(domain)
-}
-
 func checkWHOISAvailability(domain string) (bool, error) {
 	maxRetries := 3
 	baseDelay := 2 * time.Second
@@ -375,9 +383,9 @@ func checkWHOISAvailability(domain string) (bool, error) {
 			var result string
 			var err error
 			if server == "" {
-				result, err = whois.Whois(domain)
+				result, err = whoisQuery(domain)
 			} else {
-				result, err = whois.Whois(domain, server)
+				result, err = whoisQuery(domain, server)
 			}
 
 			if err == nil && result != "" {
@@ -386,8 +394,9 @@ func checkWHOISAvailability(domain string) (bool, error) {
 
 				// FIRST: Check for service errors (should NOT be treated as "available")
 				if isServiceError(resultLower) {
-					// Service error - treat as unavailable to prevent false positives
-					return false, nil
+					// Never treat a refusal as "available"; report it so the
+					// user can tell it apart from a registered domain.
+					return false, ErrRegistryRefused
 				}
 
 				// SECOND: Check for available indicators
@@ -407,11 +416,11 @@ func checkWHOISAvailability(domain string) (bool, error) {
 			if i < maxRetries-1 {
 				// Calculate exponential delay: baseDelay * 2^i
 				delay := baseDelay * time.Duration(1<<i)
-				time.Sleep(delay)
+				sleep(delay)
 			}
 		}
 		if server != "" {
-			time.Sleep(1 * time.Second) // Delay before trying next server
+			sleep(1 * time.Second) // Delay before trying next server
 		}
 	}
 
@@ -419,8 +428,8 @@ func checkWHOISAvailability(domain string) (bool, error) {
 	// Default to UNAVAILABLE if no clear indication
 	// Better to miss a potentially available domain than to report a registered one as available
 	if !foundAnyResult {
-		// No WHOIS data could be retrieved - assume domain is NOT available
-		return false, nil
+		// No WHOIS data could be retrieved: the status is unknown.
+		return false, ErrNoAnswer
 	}
 
 	// WHOIS data was retrieved but couldn't determine status

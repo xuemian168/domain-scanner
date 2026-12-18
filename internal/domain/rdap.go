@@ -1,0 +1,186 @@
+package domain
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// rdapStatus is the registry's answer for a domain.
+type rdapStatus int
+
+const (
+	rdapUnknown    rdapStatus = iota // no RDAP server, rate limited, or network error
+	rdapRegistered                   // HTTP 200
+	rdapFree                         // HTTP 404
+)
+
+const (
+	rdapUserAgent   = "domain-scanner (+https://github.com/xuemian168/domain-scanner)"
+	rdapMaxAttempts = 3
+	rdapMaxBackoff  = 8 * time.Second
+	// rdapPerServer limits concurrent requests to one registry; several
+	// registries answer 503 when a client sends too many at once.
+	rdapPerServer = 4
+)
+
+// rdapFallbackServers lists registries that run RDAP but are missing from the
+// IANA bootstrap file. Entries in the bootstrap file take precedence.
+var rdapFallbackServers = map[string]string{
+	"li": "https://rdap.nic.ch/",
+	"ch": "https://rdap.nic.ch/",
+	"de": "https://rdap.denic.de/",
+	"io": "https://rdap.identitydigital.services/rdap/",
+	"me": "https://rdap.identitydigital.services/rdap/",
+	"cx": "https://rdap.nic.cx/",
+	"cz": "https://rdap.nic.cz/",
+}
+
+// Seams replaced in tests.
+var (
+	rdapBootstrapURL = "https://data.iana.org/rdap/dns.json"
+	rdapHTTPClient   = &http.Client{Timeout: 10 * time.Second}
+	sleep            = time.Sleep
+)
+
+var (
+	rdapServersOnce sync.Once
+	rdapServers     map[string]string
+
+	rdapSlotsMu sync.Mutex
+	rdapSlots   = map[string]chan struct{}{}
+)
+
+// acquireSlot blocks until a request slot for the RDAP server is free and
+// returns the function that releases it.
+func acquireSlot(base string) func() {
+	rdapSlotsMu.Lock()
+	slots, ok := rdapSlots[base]
+	if !ok {
+		slots = make(chan struct{}, rdapPerServer)
+		rdapSlots[base] = slots
+	}
+	rdapSlotsMu.Unlock()
+	slots <- struct{}{}
+	return func() { <-slots }
+}
+
+// rdapServerFor returns the RDAP base URL (ending in "/") for the domain's TLD.
+func rdapServerFor(domain string) (string, bool) {
+	rdapServersOnce.Do(loadRDAPServers)
+	tld := strings.ToLower(domain[strings.LastIndex(domain, ".")+1:])
+	base, ok := rdapServers[tld]
+	return base, ok
+}
+
+// loadRDAPServers reads the IANA bootstrap file once. If it cannot be fetched,
+// only the built-in fallback servers are used.
+func loadRDAPServers() {
+	servers := make(map[string]string, len(rdapFallbackServers))
+	for tld, url := range rdapFallbackServers {
+		servers[tld] = url
+	}
+	defer func() { rdapServers = servers }()
+
+	resp, err := rdapHTTPClient.Get(rdapBootstrapURL)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	var bootstrap struct {
+		Services [][][]string `json:"services"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&bootstrap); err != nil {
+		return
+	}
+	for _, svc := range bootstrap.Services {
+		if len(svc) < 2 || len(svc[1]) == 0 {
+			continue
+		}
+		base := pickHTTPS(svc[1])
+		for _, tld := range svc[0] {
+			servers[strings.ToLower(tld)] = base
+		}
+	}
+}
+
+// pickHTTPS prefers an https URL and makes sure it ends with "/".
+func pickHTTPS(urls []string) string {
+	base := urls[0]
+	for _, u := range urls {
+		if strings.HasPrefix(u, "https://") {
+			base = u
+			break
+		}
+	}
+	if !strings.HasSuffix(base, "/") {
+		base += "/"
+	}
+	return base
+}
+
+// rdapLookup asks the domain's registry whether it is registered. Rate limits
+// and server errors are retried with backoff; anything else inconclusive
+// returns rdapUnknown so the caller can fall back to DNS/WHOIS.
+func rdapLookup(domain string) rdapStatus {
+	base, ok := rdapServerFor(domain)
+	if !ok {
+		return rdapUnknown
+	}
+	release := acquireSlot(base)
+	defer release()
+
+	for attempt := 1; attempt <= rdapMaxAttempts; attempt++ {
+		req, err := http.NewRequest(http.MethodGet, base+"domain/"+domain, nil)
+		if err != nil {
+			return rdapUnknown
+		}
+		req.Header.Set("Accept", "application/rdap+json")
+		req.Header.Set("User-Agent", rdapUserAgent)
+
+		resp, err := rdapHTTPClient.Do(req)
+		if err != nil {
+			if attempt < rdapMaxAttempts {
+				sleep(time.Second)
+			}
+			continue
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+
+		switch {
+		case resp.StatusCode == http.StatusOK:
+			return rdapRegistered
+		case resp.StatusCode == http.StatusNotFound:
+			return rdapFree
+		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+			if attempt < rdapMaxAttempts {
+				sleep(retryAfter(resp.Header.Get("Retry-After"), attempt))
+			}
+		default:
+			return rdapUnknown
+		}
+	}
+	return rdapUnknown
+}
+
+// retryAfter returns how long to wait before the next attempt: the
+// Retry-After header in seconds if present, otherwise exponential backoff
+// (2s, 4s, ...). The result is capped at rdapMaxBackoff.
+func retryAfter(h string, attempt int) time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(h))
+	if err != nil || secs <= 0 {
+		secs = 1 << attempt
+	}
+	if d := time.Duration(secs) * time.Second; d < rdapMaxBackoff {
+		return d
+	}
+	return rdapMaxBackoff
+}

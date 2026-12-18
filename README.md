@@ -6,10 +6,11 @@ English | [中文](./README.zh.md)
 [![Downloads](https://img.shields.io/github/downloads/xuemian168/domain-scanner/total)](https://github.com/xuemian168/domain-scanner/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/xuemian168/domain-scanner.svg)](https://pkg.go.dev/github.com/xuemian168/domain-scanner)
 [![Go Report Card](https://goreportcard.com/badge/github.com/xuemian168/domain-scanner)](https://goreportcard.com/report/github.com/xuemian168/domain-scanner)
+[![codecov](https://codecov.io/gh/xuemian168/domain-scanner/branch/main/graph/badge.svg)](https://codecov.io/gh/xuemian168/domain-scanner)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/xuemian168/domain-scanner.svg?style=social)](https://github.com/xuemian168/domain-scanner/stargazers)
 
-**Find available domain names in bulk.** Domain Scanner generates candidate names — every 3-letter `.li`, every 4-digit `.com`, all words from a dictionary, or anything a regex describes — and checks each one with DNS, WHOIS and SSL lookups to tell you which are still free to register. Use it from the **command line** or a **local web UI**, on Windows, macOS and Linux.
+**Find available domain names in bulk.** Domain Scanner generates candidate names — every 3-letter `.li`, every 4-digit `.com`, all words from a dictionary, or anything a regex describes — and asks the registry (RDAP, then DNS, WHOIS and SSL as fallbacks) to tell you which are still free to register. Use it from the **command line** or a **local web UI**, on Windows, macOS and Linux.
 
 Prefer not to install anything? Try the hosted version at **[zli.li](https://zli.li)**.
 
@@ -21,7 +22,7 @@ Prefer not to install anything? Try the hosted version at **[zli.li](https://zli
 - **Bulk check a word list**: brand ideas, dictionary words or keywords (`-dict words.txt -s .com`)
 - **Pattern hunting**: repeated letters like `aaa.li`, names starting with `ab`, letter-digit mixes (`-r "^(.)\\1{2}$"`)
 - **Numeric domains**: every available 4-digit `.cz` or `.cx` domain (`-l 4 -p d -s .cz`)
-- **Reduce false positives**: a domain is reported available only when DNS, WHOIS and SSL all agree
+- **Reduce false positives**: a domain is reported available only when the registry says so; if it cannot be asked, the result is an error, never "available"
 
 ## Quick Start
 
@@ -40,7 +41,7 @@ domain-scanner -l 3 -s .li -p D
   - Read dictionary files (one word per line) for word-based domain generation
   - Smart mode detection between dictionary and pattern-based generation
   - Regex filtering support for dictionary words
-- **Multi-method Verification**: Checks domain availability using multiple methods:
+- **Registry-first Verification**: Asks the domain's registry over RDAP first, then falls back to:
   - DNS records (NS, A, MX)
   - WHOIS information
   - SSL certificate verification
@@ -241,6 +242,7 @@ go run main.go -l 6 -s .com -p D -force
 ```
 
 ### Verification Signatures
+- `RDAP`: The registry's RDAP server reports the domain as registered
 - `DNS_NS`: Domain has name server records
 - `DNS_A`: Domain has IP address records
 - `DNS_MX`: Domain has mail server records
@@ -289,10 +291,32 @@ Match previously captured groups using `\1`, `\2`, etc. All regex patterns match
 -r "(a+)+"     # ReDoS attack pattern
 ```
 
+## Accuracy
+
+An end-to-end test checks random samples (brand names, short names and long random names) against each registry's own RDAP answer. Two runs with different seeds in December 2026:
+
+| Run | TLDs | Domains | Wrongly reported available | Missed available | Median time per domain |
+|-----|------|---------|----------------------------|------------------|------------------------|
+| seed 1 | com net org io ai li cx cz de | 152 | 0 | 0 | 0.3 s |
+| seed 2 | com net org io ai cx cz de | 134 | 0 | 0 | 0.4 s |
+
+Before v1.6.0 (DNS/WHOIS only) the same seed-1 sample found only 64% of the free domains, none at all for `.li` and `.cx`, and took 51 s per domain.
+
+Limits: a free answer from RDAP does not rule out premium or registry-reserved names. SWITCH (`.li`, `.ch`) rate-limits RDAP strictly and blocks WHOIS, so large `.li` scans need a long `-delay`; refused queries are counted as errors.
+
+Run it yourself (needs network access):
+
+```bash
+go test -tags e2e -run TestAccuracy -v -timeout 60m ./internal/domain
+# E2E_SEED=2 picks another sample; E2E_TLDS=com,de limits the TLDs
+```
+
 ## Error Handling
 
 The tool includes robust error handling:
+- RDAP queries retry on rate limits (HTTP 429) and server errors, honouring `Retry-After`, with at most 4 parallel requests per registry
 - Automatic retry mechanism for WHOIS queries (3 attempts)
+- When a registry refuses to answer (rate limited) or no server answers, the domain is counted as an **error**, not as registered or available — slow down (`-delay`, fewer `-workers`) and scan again
 - Timeout settings for SSL certificate checks
 - Regex timeout protection (100ms) against ReDoS attacks
 - Input validation for regex patterns
@@ -347,6 +371,14 @@ git push origin feature/your-feature-name
 This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE) file for details. 
 
 ## Recent Updates
+
+### v1.6.0
+- **Accurate by default**: Asks the registry over RDAP first. In the end-to-end test every free domain was found (was 64%), with no registered domain reported as available, and each check takes well under a second (was ~51 s)
+- **`.li` and `.cx` work again**: their WHOIS servers refuse or time out; RDAP answers instead
+- **Honest errors**: when a registry rate-limits or no server answers, the domain is counted as an error instead of silently "registered"
+- **`go install` version**: `-version` shows the installed module version
+- **Tests**: 90%+ coverage, live accuracy test behind the `e2e` build tag, coverage on Codecov
+- **API**: removed the unused `domain.CheckDomainAvailability`; use `domain.Check`
 
 ### v1.5.1 - 2026-12-18
 - **Go install**: `go install github.com/xuemian168/domain-scanner@latest` now works

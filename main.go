@@ -1,3 +1,4 @@
+// Command domain-scanner checks domain name availability using RDAP, with DNS, WHOIS and SSL as fallbacks.
 package main
 
 import (
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 
 	"github.com/xuemian168/domain-scanner/internal/cli"
 	"github.com/xuemian168/domain-scanner/internal/generator"
@@ -17,12 +19,28 @@ import (
 	"golang.org/x/term"
 )
 
-// 由 GoReleaser 通过 -ldflags 注入
+// Injected by GoReleaser via -ldflags.
 var (
 	version = "dev"
 	commit  = "none"
 	date    = "unknown"
 )
+
+func init() {
+	version = resolveVersion(version, debug.ReadBuildInfo)
+}
+
+// resolveVersion falls back to the module version recorded by `go install`
+// when the binary was not built by GoReleaser.
+func resolveVersion(v string, read func() (*debug.BuildInfo, bool)) string {
+	if v != "dev" {
+		return v
+	}
+	if info, ok := read(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return v
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -37,7 +55,7 @@ func run() error {
 		return runUI(os.Args[2:])
 	}
 
-	// 无参数且在交互式终端中（例如 Windows 双击运行）：显示菜单，而不是直接按默认值开扫
+	// With no arguments in an interactive terminal (e.g. double-clicked on Windows), show the menu instead of scanning with defaults.
 	if len(os.Args) == 1 && isInteractive() {
 		showMOTD()
 		return runMenu()
@@ -101,7 +119,7 @@ func runFlags(args []string) error {
 			fmt.Println("Note: When using dictionary mode, -l and -p parameters are ignored")
 		}
 	}
-	return cli.RunScan(cfg, *force, os.Stdin)
+	return cli.RunScan(cfg, *force, os.Stdin, scanner.NetworkChecker)
 }
 
 func runMenu() error {
@@ -127,7 +145,7 @@ func runMenu() error {
 			return nil
 		}
 		fmt.Println()
-		return cli.RunScan(cfg, true, os.Stdin) // 向导中已展示过规模预估
+		return cli.RunScan(cfg, true, os.Stdin, scanner.NetworkChecker) // the wizard already showed the estimate
 	default:
 		printHelp()
 		return nil

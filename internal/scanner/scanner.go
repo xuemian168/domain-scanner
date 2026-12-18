@@ -1,4 +1,4 @@
-// Package scanner 是与界面无关的扫描引擎：不读 stdin、不写 stdout、不退出进程。
+// Package scanner is a UI-independent scan engine: it does not read stdin, write stdout or exit the process.
 package scanner
 
 import (
@@ -13,21 +13,21 @@ import (
 	"github.com/xuemian168/domain-scanner/internal/stats"
 )
 
-// Checker 检查单个域名
+// Checker checks a single domain.
 type Checker interface {
 	Check(domain string) (available bool, signatures []string, err error)
 }
 
-// CheckerFunc 让普通函数实现 Checker
+// CheckerFunc lets an ordinary function implement Checker.
 type CheckerFunc func(string) (bool, []string, error)
 
-// Check 实现 Checker
+// Check implements Checker.
 func (f CheckerFunc) Check(d string) (bool, []string, error) { return f(d) }
 
-// NetworkChecker 使用 DNS / WHOIS / SSL 的真实检查器
+// NetworkChecker is the real Checker using DNS, WHOIS and SSL.
 var NetworkChecker Checker = CheckerFunc(domain.Check)
 
-// Result 是单个域名的检查结果
+// Result is the check result for a single domain.
 type Result struct {
 	Domain     string
 	Available  bool
@@ -35,23 +35,23 @@ type Result struct {
 	Err        error
 }
 
-// Summary 是一次扫描的汇总
+// Summary is the aggregate result of a scan.
 type Summary struct {
 	Checked    int64
 	Available  []string
-	Registered []string // 仅当 ShowRegistered 时收集
+	Registered []string // collected only when ShowRegistered is set
 	Errors     int64
 	Canceled   bool
 }
 
-// Scan 表示一次扫描任务
+// Scan represents one scan task.
 type Scan struct {
 	cfg       Config
 	checker   Checker
 	collector *stats.Collector
 }
 
-// New 校验配置并创建扫描任务
+// New validates the configuration and creates a scan task.
 func New(cfg Config, checker Checker) (*Scan, error) {
 	cfg = cfg.Normalized()
 	if err := cfg.Validate(); err != nil {
@@ -68,21 +68,21 @@ func New(cfg Config, checker Checker) (*Scan, error) {
 	}, nil
 }
 
-// Config 返回规范化后的配置
+// Config returns the normalized configuration.
 func (s *Scan) Config() Config { return s.cfg }
 
-// Collector 返回实时统计收集器
+// Collector returns the real-time statistics collector.
 func (s *Scan) Collector() *stats.Collector { return s.collector }
 
-// Run 执行扫描，阻塞直至完成或 ctx 取消。
-// onResult 在单个协程中按顺序调用，可为 nil。
+// Run executes the scan and blocks until it finishes or ctx is canceled.
+// onResult is called sequentially from a single goroutine and may be nil.
 func (s *Scan) Run(ctx context.Context, onResult func(Result)) (Summary, error) {
 	gen, err := generator.Generate(ctx, s.cfg.generatorOptions())
 	if err != nil {
 		return Summary{}, err
 	}
 
-	// 生成结束后用真实数量修正总数（正则过滤会使上限偏大）
+	// after generation ends, correct the total with the actual count (regex filtering makes the upper bound too high)
 	go func() {
 		<-gen.Done
 		if ctx.Err() == nil {

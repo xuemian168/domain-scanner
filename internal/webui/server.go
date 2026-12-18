@@ -1,4 +1,4 @@
-// Package webui 提供本地图形界面：只监听 127.0.0.1，并用随机 token 保护接口。
+// Package webui provides a local graphical interface. It listens on 127.0.0.1 only and protects its API with a random token.
 package webui
 
 import (
@@ -24,20 +24,20 @@ import (
 var staticFiles embed.FS
 
 const (
-	maxBodyBytes   = 8 << 20 // 字典上传上限 8 MiB
+	maxBodyBytes   = 8 << 20 // upload limit for dictionary files (8 MiB)
 	previewSamples = 12
 	previewBudget  = 250 * time.Millisecond
 	pushInterval   = 500 * time.Millisecond
 )
 
-// Options 配置 Web UI 服务
+// Options configures the Web UI server.
 type Options struct {
-	Addr    string // 例如 127.0.0.1:0
+	Addr    string // e.g. 127.0.0.1:0
 	Version string
 	Checker scanner.Checker
 }
 
-// Server 是 Web UI 的 HTTP 服务
+// Server is the HTTP server for the Web UI.
 type Server struct {
 	opts  Options
 	token string
@@ -45,7 +45,7 @@ type Server struct {
 	port  string
 }
 
-// New 创建服务
+// New creates a Server.
 func New(opts Options) (*Server, error) {
 	if opts.Checker == nil {
 		return nil, errors.New("checker is required")
@@ -57,7 +57,7 @@ func New(opts Options) (*Server, error) {
 	return &Server{opts: opts, token: token, jobs: newJobManager(opts.Checker)}, nil
 }
 
-// Listen 绑定端口并返回带 token 的访问地址
+// Listen binds a port and returns the access URL containing the token.
 func (s *Server) Listen() (net.Listener, string, error) {
 	host, _, err := net.SplitHostPort(s.opts.Addr)
 	if err != nil {
@@ -75,7 +75,7 @@ func (s *Server) Listen() (net.Listener, string, error) {
 	return ln, url, nil
 }
 
-// Serve 在 ln 上提供服务，ctx 取消时停止扫描并关闭服务
+// Serve serves requests on ln. When ctx is canceled it stops the running scan and shuts the server down.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -91,7 +91,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return nil
 }
 
-// Handler 返回带安全中间件的路由
+// Handler returns the router wrapped in the security middleware.
 func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(staticFiles, "static")
 	api := http.NewServeMux()
@@ -108,7 +108,7 @@ func (s *Server) Handler() http.Handler {
 	return s.checkHost(securityHeaders(mux))
 }
 
-// checkHost 拒绝非本机 Host，防御 DNS rebinding
+// checkHost rejects non-local Host headers to defend against DNS rebinding.
 func (s *Server) checkHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, port, err := net.SplitHostPort(r.Host)
@@ -125,7 +125,7 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.Header.Get("X-Token")
 		if got == "" {
-			got = r.URL.Query().Get("t") // EventSource 与下载链接无法设置请求头
+			got = r.URL.Query().Get("t") // EventSource and download links cannot set request headers
 		}
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
 			writeError(w, http.StatusUnauthorized, "invalid or missing token — reopen the link printed in the terminal")
@@ -162,7 +162,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// scanRequest 是前端提交的配置；Dict 为字典文件的文本内容
+// scanRequest is the configuration submitted by the frontend; Dict holds the text content of the dictionary file.
 type scanRequest struct {
 	Config scanner.Config `json:"config"`
 	Dict   string         `json:"dict"`
@@ -237,7 +237,7 @@ func (s *Server) handleStop(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleEvents 通过 SSE 推送进度。每个连接先发送完整列表（reset），再发送增量。
+// handleEvents pushes progress over SSE. Each connection first receives the full list (reset), then increments.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
