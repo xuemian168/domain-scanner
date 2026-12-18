@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"domain_scanner/internal/generator"
-	"domain_scanner/internal/scanner"
+	"github.com/xuemian168/domain-scanner/internal/generator"
+	"github.com/xuemian168/domain-scanner/internal/scanner"
 )
 
 //go:embed static

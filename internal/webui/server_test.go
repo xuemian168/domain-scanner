@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"domain_scanner/internal/scanner"
+	"github.com/xuemian168/domain-scanner/internal/scanner"
 )
 
 var availableA = scanner.CheckerFunc(func(d string) (bool, []string, error) {

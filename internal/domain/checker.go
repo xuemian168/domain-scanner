@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"domain_scanner/internal/reserved"
+	"github.com/xuemian168/domain-scanner/internal/reserved"
 
 	"github.com/likexian/whois"
 )

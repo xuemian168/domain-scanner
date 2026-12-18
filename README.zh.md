@@ -1,21 +1,38 @@
-English | [中文](./README.zh.md)
+[English](./README.md) | 中文
 
-[![Go Version](https://img.shields.io/badge/go-1.22-blue.svg)](https://golang.org)
+# 域名扫描器 Domain Scanner —— 批量查询可注册域名
+
+[![Release](https://img.shields.io/github/v/release/xuemian168/domain-scanner)](https://github.com/xuemian168/domain-scanner/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/xuemian168/domain-scanner/total)](https://github.com/xuemian168/domain-scanner/releases)
+[![Go Reference](https://pkg.go.dev/badge/github.com/xuemian168/domain-scanner.svg)](https://pkg.go.dev/github.com/xuemian168/domain-scanner)
+[![Go Report Card](https://goreportcard.com/badge/github.com/xuemian168/domain-scanner)](https://goreportcard.com/report/github.com/xuemian168/domain-scanner)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/xuemian168/domain-scanner.svg?style=social)](https://github.com/xuemian168/domain-scanner/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/xuemian168/domain-scanner.svg?style=social)](https://github.com/xuemian168/domain-scanner/network/members)
-[![GitHub Issues](https://img.shields.io/github/issues/xuemian168/domain-scanner.svg)](https://github.com/xuemian168/domain-scanner/issues)
-[![GitHub Pull Requests](https://img.shields.io/github/issues-pr/xuemian168/domain-scanner.svg)](https://github.com/xuemian168/domain-scanner/pulls)
 
-# 域名扫描器
+**批量找出还能注册的域名。** 域名扫描器会生成候选域名（例如所有 3 位字母 `.li`、所有 4 位数字 `.com`、字典里的每个单词，或任意正则描述的名字），再逐个通过 DNS、WHOIS 和 SSL 检查，告诉你哪些还没被注册。支持**命令行**和**本地网页界面**，Windows、macOS、Linux 均可使用。
 
-一个强大的域名可用性检查工具，使用 Go 语言编写。该工具通过多种注册指标检查来帮助您找到可用的域名，并提供详细的验证结果。
+不想安装？可以直接使用网页版 **[zli.li](https://zli.li)**。
 
-### 网页版: [zli.li](https://zli.li)
+![域名扫描器网页界面](imgs/web-ui.png)
 
-![Star History Chart](https://api.star-history.com/svg?repos=xuemian168/domain-scanner&type=Date)
+## 适用场景
 
-![screenshot](./imgs/image.png)
+- **找短域名**：某个后缀下所有可注册的 2、3、4 位域名（`-l 3 -p D -s .li`）
+- **批量查单词**：品牌备选名、字典单词、关键词（`-dict words.txt -s .com`）
+- **按规律筛选**：叠字域名如 `aaa.li`、以 `ab` 开头、字母数字组合（`-r "^(.)\\1{2}$"`）
+- **数字域名**：所有可注册的 4 位数字 `.cz`、`.cx` 域名（`-l 4 -p d -s .cz`）
+- **减少误报**：只有 DNS、WHOIS、SSL 都确认未注册时才报告为可注册
+
+## 快速开始
+
+```bash
+# 1. 从 Releases 页面下载对应系统的程序（见下方「安装」）
+# 2. 打开图形界面，不用记命令
+domain-scanner ui
+
+# 或者用命令行：扫描所有 3 位字母 .li 域名
+domain-scanner -l 3 -s .li -p D
+```
 
 ## 功能特点
 
@@ -40,10 +57,38 @@ English | [中文](./README.zh.md)
 
 ## 安装
 
+### 下载可执行文件（推荐）
+
+从 [最新 Release](https://github.com/xuemian168/domain-scanner/releases/latest) 下载对应平台的文件：
+
+| 平台 | 文件 |
+|---|---|
+| Windows（64 位） | `domain-scanner_<版本>_windows_amd64.zip` |
+| macOS（Apple 芯片） | `domain-scanner_<版本>_darwin_arm64.gz` |
+| macOS（Intel） | `domain-scanner_<版本>_darwin_amd64.gz` |
+| Linux（x86-64 / ARM64） | `domain-scanner_<版本>_linux_amd64.gz` / `_linux_arm64.gz` |
+
+```bash
+# macOS / Linux：解压并添加执行权限
+gunzip domain-scanner_*_darwin_arm64.gz
+chmod +x domain-scanner_*_darwin_arm64
+mv domain-scanner_*_darwin_arm64 /usr/local/bin/domain-scanner
+```
+
+Windows 用户解压后双击 `domain-scanner.exe`，在菜单中选择打开网页界面即可。
+
+### 使用 Go 安装
+
+```bash
+go install github.com/xuemian168/domain-scanner@latest
+```
+
+### 从源码编译
+
 ```bash
 git clone https://github.com/xuemian168/domain-scanner.git
 cd domain-scanner
-go mod download
+go build -o domain-scanner .
 ```
 
 ## 使用方法
@@ -55,8 +100,6 @@ domain-scanner ui        # 或：go run . ui
 ```
 
 浏览器会自动打开一个本地页面：选择后缀、字符集和长度（或上传字典文件），页面会实时预览正则匹配到哪些域名、预计要扫多久，然后点击 **开始扫描**。找到的可注册域名会实时出现，可一键复制或导出。页面同时显示**等价的命令行**，方便以后写进脚本直接运行。
-
-![Web UI](imgs/web-ui.png)
 
 - 在终端里不带参数运行 `domain-scanner`（例如在 Windows 上双击运行）会显示菜单：打开图形界面，或在终端中按提示一步步回答问题。
 - 界面默认英文，点击右上角 **中文** 即可切换，选择会被记住。
@@ -242,11 +285,19 @@ git commit -m "feat: 您的功能描述"
 git push origin feature/your-feature-name
 ```
 
+## Star 趋势
+
+![Star History Chart](https://api.star-history.com/svg?repos=xuemian168/domain-scanner&type=Date)
+
 ## 许可证
 
 本项目采用 AGPL-3.0 许可证 - 详情请参阅 [LICENSE](LICENSE) 文件。
 
 ## 最近更新
+
+### v1.5.1 - 2026-12-18
+- **Go 安装**：现在可以用 `go install github.com/xuemian168/domain-scanner@latest` 安装
+- **文档**：补充各平台下载说明、快速开始和适用场景
 
 ### v1.5.0 - 2026-12-18
 - **图形界面**：`domain-scanner ui` 打开本地网页，无需记忆命令（#15）

@@ -1,19 +1,38 @@
 English | [中文](./README.zh.md)
 
-# Domain Scanner
+# Domain Scanner — Bulk Domain Availability Checker
 
-[![Go Version](https://img.shields.io/badge/go-1.22-blue.svg)](https://golang.org)
+[![Release](https://img.shields.io/github/v/release/xuemian168/domain-scanner)](https://github.com/xuemian168/domain-scanner/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/xuemian168/domain-scanner/total)](https://github.com/xuemian168/domain-scanner/releases)
+[![Go Reference](https://pkg.go.dev/badge/github.com/xuemian168/domain-scanner.svg)](https://pkg.go.dev/github.com/xuemian168/domain-scanner)
+[![Go Report Card](https://goreportcard.com/badge/github.com/xuemian168/domain-scanner)](https://goreportcard.com/report/github.com/xuemian168/domain-scanner)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/xuemian168/domain-scanner.svg?style=social)](https://github.com/xuemian168/domain-scanner/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/xuemian168/domain-scanner.svg?style=social)](https://github.com/xuemian168/domain-scanner/network/members)
-[![GitHub Issues](https://img.shields.io/github/issues/xuemian168/domain-scanner.svg)](https://github.com/xuemian168/domain-scanner/issues)
-[![GitHub Pull Requests](https://img.shields.io/github/issues-pr/xuemian168/domain-scanner.svg)](https://github.com/xuemian168/domain-scanner/pulls)
 
-A powerful domain name availability checker written in Go. This tool helps you find available domain names by checking multiple registration indicators and providing detailed verification results.
+**Find available domain names in bulk.** Domain Scanner generates candidate names — every 3-letter `.li`, every 4-digit `.com`, all words from a dictionary, or anything a regex describes — and checks each one with DNS, WHOIS and SSL lookups to tell you which are still free to register. Use it from the **command line** or a **local web UI**, on Windows, macOS and Linux.
 
-### Web Version: [zli.li](https://zli.li)
+Prefer not to install anything? Try the hosted version at **[zli.li](https://zli.li)**.
 
-![Star History Chart](https://api.star-history.com/svg?repos=xuemian168/domain-scanner&type=Date)
+![Domain Scanner web UI](imgs/web-ui.png)
+
+## Use Cases
+
+- **Find short domains**: all available 2-, 3- or 4-character names under a TLD (`-l 3 -p D -s .li`)
+- **Bulk check a word list**: brand ideas, dictionary words or keywords (`-dict words.txt -s .com`)
+- **Pattern hunting**: repeated letters like `aaa.li`, names starting with `ab`, letter-digit mixes (`-r "^(.)\\1{2}$"`)
+- **Numeric domains**: every available 4-digit `.cz` or `.cx` domain (`-l 4 -p d -s .cz`)
+- **Reduce false positives**: a domain is reported available only when DNS, WHOIS and SSL all agree
+
+## Quick Start
+
+```bash
+# 1. Download the binary for your OS from the Releases page (see Installation)
+# 2. Open the graphical interface — no commands to remember
+domain-scanner ui
+
+# …or scan from the command line: all 3-letter .li domains
+domain-scanner -l 3 -s .li -p D
+```
 
 ## Features
 
@@ -42,10 +61,38 @@ A powerful domain name availability checker written in Go. This tool helps you f
 
 ## Installation
 
+### Download a binary (recommended)
+
+Download the archive for your platform from the [latest release](https://github.com/xuemian168/domain-scanner/releases/latest):
+
+| Platform | File |
+|---|---|
+| Windows (64-bit) | `domain-scanner_<version>_windows_amd64.zip` |
+| macOS (Apple Silicon) | `domain-scanner_<version>_darwin_arm64.gz` |
+| macOS (Intel) | `domain-scanner_<version>_darwin_amd64.gz` |
+| Linux (x86-64 / ARM64) | `domain-scanner_<version>_linux_amd64.gz` / `_linux_arm64.gz` |
+
+```bash
+# macOS / Linux: unpack and make executable
+gunzip domain-scanner_*_darwin_arm64.gz
+chmod +x domain-scanner_*_darwin_arm64
+mv domain-scanner_*_darwin_arm64 /usr/local/bin/domain-scanner
+```
+
+On Windows, unzip and double-click `domain-scanner.exe` — a menu lets you open the web UI.
+
+### With Go
+
+```bash
+go install github.com/xuemian168/domain-scanner@latest
+```
+
+### From source
+
 ```bash
 git clone https://github.com/xuemian168/domain-scanner.git
 cd domain-scanner
-go mod download
+go build -o domain-scanner .
 ```
 
 ## Usage
@@ -57,8 +104,6 @@ domain-scanner ui        # or: go run . ui
 ```
 
 A local web page opens in your browser. Choose the suffix, character set and length (or upload a dictionary), see a live preview of what your regex matches and how long the scan will take, then press **Start scan**. Available domains appear as they are found and can be copied or exported. The page also shows the **equivalent command line**, so you can rerun the same scan from a script later.
-
-![Web UI](imgs/web-ui.png)
 
 - Running `domain-scanner` with no arguments in a terminal (for example by double-clicking it on Windows) shows a menu: open the graphical interface, or answer a few questions in the terminal.
 - The interface is in English by default; click **中文** in the top-right corner to switch (your choice is remembered).
@@ -291,6 +336,10 @@ git commit -m "feat: your feature description"
 git push origin feature/your-feature-name
 ```
 
+## Star History
+
+![Star History Chart](https://api.star-history.com/svg?repos=xuemian168/domain-scanner&type=Date)
+
 ## License
 
 [![AGPL-3.0 License](https://img.shields.io/badge/License-AGPL--3.0-green.svg)](LICENSE)
@@ -298,6 +347,10 @@ git push origin feature/your-feature-name
 This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE) file for details. 
 
 ## Recent Updates
+
+### v1.5.1 - 2026-12-18
+- **Go install**: `go install github.com/xuemian168/domain-scanner@latest` now works
+- **Docs**: Download instructions for every platform, quick start and use cases
 
 ### v1.5.0 - 2026-12-18
 - **Graphical Interface**: `domain-scanner ui` opens a local web page — no commands to remember (#15)

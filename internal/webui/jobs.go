@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"domain_scanner/internal/scanner"
-	"domain_scanner/internal/stats"
+	"github.com/xuemian168/domain-scanner/internal/scanner"
+	"github.com/xuemian168/domain-scanner/internal/stats"
 )
 
 var errBusy = errors.New("a scan is already running — stop it first")
