@@ -22,8 +22,8 @@ var (
 	whoisServers = []string{
 		"", // Default flow (IANA lookup)
 		"whois.nic.li:43",
-		"whois.nic.cx:43",        // Christmas Island
-		"whois.nic.cz:43",        // Czech Republic
+		"whois.nic.cx:43", // Christmas Island
+		"whois.nic.cz:43", // Czech Republic
 		"whois.verisign-grs.com:43",
 		"whois.porkbun.com:43",
 		"whois.godaddy.com:43",
@@ -317,6 +317,25 @@ func CheckDomainSignatures(domain string) ([]string, error) {
 	}
 
 	return signatures, nil
+}
+
+// Check 一次性返回可用性和签名，避免重复的 DNS/WHOIS 查询
+func Check(domain string) (bool, []string, error) {
+	if reserved.IsReservedDomain(domain) {
+		// 命中本地保留规则（品牌词、技术前缀、TLD 规则），不发起网络查询
+		return false, []string{"RESERVED_RULE"}, nil
+	}
+
+	signatures, err := CheckDomainSignatures(domain)
+	if err != nil {
+		return false, signatures, err
+	}
+	if len(signatures) > 0 {
+		return false, signatures, nil
+	}
+
+	available, err := checkWHOISAvailability(domain)
+	return available, signatures, err
 }
 
 func CheckDomainAvailability(domain string) (bool, error) {

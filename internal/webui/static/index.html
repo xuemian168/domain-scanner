@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domain Scanner</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.5' fill='none' stroke='%230f7b4b' stroke-width='1.5'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%230f7b4b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">◎</span>
+    <span class="brand-name">Domain Scanner</span>
+    <span class="version" id="version"></span>
+  </div>
+  <div class="topbar-actions">
+    <a class="link" href="https://github.com/xuemian168/domain-scanner" target="_blank" rel="noopener" data-i18n="github">GitHub</a>
+    <button type="button" class="ghost small" id="lang-toggle">中文</button>
+  </div>
+</header>
+
+<div class="banner hidden" id="banner" role="alert"></div>
+
+<main class="layout">
+  <!-- 配置面板 -->
+  <section class="panel config" aria-labelledby="config-title">
+    <h2 id="config-title" data-i18n="configTitle">Scan settings</h2>
+
+    <form id="form" autocomplete="off" novalidate>
+      <fieldset class="field">
+        <legend data-i18n="modeLabel">Generate from</legend>
+        <div class="segmented" role="radiogroup">
+          <label><input type="radio" name="mode" value="pattern" checked><span data-i18n="modePattern">Characters</span></label>
+          <label><input type="radio" name="mode" value="dict"><span data-i18n="modeDict">Dictionary</span></label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="suffix" data-i18n="suffixLabel">Domain suffix</label>
+        <input id="suffix" name="suffix" type="text" spellcheck="false" placeholder=".com">
+        <div class="chips" id="suffix-chips"></div>
+      </div>
+
+      <div class="mode-pattern">
+        <fieldset class="field">
+          <legend data-i18n="charsetLabel">Character set</legend>
+          <div class="segmented" role="radiogroup">
+            <label><input type="radio" name="pattern" value="D" checked><span data-i18n="charsetLetters">Letters a-z</span></label>
+            <label><input type="radio" name="pattern" value="d"><span data-i18n="charsetDigits">Digits 0-9</span></label>
+            <label><input type="radio" name="pattern" value="a"><span data-i18n="charsetMixed">Letters + digits</span></label>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label for="length" data-i18n="lengthLabel">Length (without suffix)</label>
+          <div class="stepper">
+            <button type="button" class="ghost" data-step="-1" aria-label="-">−</button>
+            <input id="length" name="length" type="number" min="1" max="63" inputmode="numeric">
+            <button type="button" class="ghost" data-step="1" aria-label="+">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field mode-dict hidden">
+        <label for="dict-file" data-i18n="dictLabel">Dictionary file (one word per line)</label>
+        <label class="dropzone" id="dropzone">
+          <input id="dict-file" type="file" accept=".txt,text/plain">
+          <span id="dict-status" data-i18n="dictHint">Click to choose or drop a .txt file</span>
+        </label>
+      </div>
+
+      <div class="field">
+        <label for="regex"><span data-i18n="regexLabel">Regex filter</span> <span class="muted" data-i18n="optional">(optional, matches the part before the suffix)</span></label>
+        <input id="regex" name="regex" type="text" spellcheck="false" class="mono" placeholder="^ab">
+        <div class="chips" id="regex-chips"></div>
+      </div>
+
+      <details class="advanced">
+        <summary data-i18n="advanced">Advanced</summary>
+        <div class="field">
+          <label for="workers"><span data-i18n="workersLabel">Workers</span> <output id="workers-out"></output></label>
+          <input id="workers" name="workers" type="range" min="1" max="50">
+          <p class="hint" data-i18n="workersHint">More workers are faster but more likely to be rate-limited by WHOIS servers.</p>
+        </div>
+        <div class="field">
+          <label for="delay" data-i18n="delayLabel">Wait after each query (ms)</label>
+          <input id="delay" name="delay" type="number" min="0" step="100" inputmode="numeric">
+        </div>
+        <label class="check">
+          <input id="show-registered" name="showRegistered" type="checkbox">
+          <span data-i18n="showRegistered">Also keep registered domains</span>
+        </label>
+      </details>
+
+      <div class="estimate" id="estimate" aria-live="polite">
+        <div class="estimate-row">
+          <div><span class="label" data-i18n="estCandidates">Candidates</span><strong id="est-total">–</strong></div>
+          <div><span class="label" data-i18n="estTime">Estimated time</span><strong id="est-time">–</strong></div>
+        </div>
+        <p class="preview mono" id="est-preview"></p>
+        <p class="warn hidden" id="est-warn" data-i18n="estWarn">This is a large scan and may take a very long time. Try a shorter length or a regex filter.</p>
+        <p class="error hidden" id="est-error"></p>
+      </div>
+
+      <div class="command">
+        <div class="command-head">
+          <span class="label" data-i18n="cmdLabel">Equivalent command</span>
+          <button type="button" class="ghost small" id="copy-cmd" data-i18n="copy">Copy</button>
+        </div>
+        <code class="mono" id="command">domain-scanner</code>
+      </div>
+
+      <button type="submit" class="primary" id="start" data-i18n="start">Start scan</button>
+    </form>
+  </section>
+
+  <!-- 结果面板 -->
+  <section class="panel results" aria-labelledby="results-title">
+    <div class="results-head">
+      <h2 id="results-title" data-i18n="resultsTitle">Results</h2>
+      <span class="badge" id="state-badge" data-state="idle"></span>
+    </div>
+
+    <div class="progress" aria-hidden="true"><div class="progress-bar" id="progress-bar"></div></div>
+
+    <dl class="stats">
+      <div><dt data-i18n="statProgress">Progress</dt><dd id="s-progress">–</dd></div>
+      <div><dt data-i18n="statChecked">Checked</dt><dd id="s-checked">–</dd></div>
+      <div class="accent"><dt data-i18n="statFound">Available</dt><dd id="s-found">0</dd></div>
+      <div><dt data-i18n="statQps">Speed</dt><dd id="s-qps">–</dd></div>
+      <div><dt data-i18n="statEta">Remaining</dt><dd id="s-eta">–</dd></div>
+      <div><dt data-i18n="statWorkers">Busy</dt><dd id="s-workers">–</dd></div>
+    </dl>
+
+    <p class="running-cmd mono hidden" id="running-cmd"></p>
+
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" class="tab active" data-tab="available" aria-selected="true">
+        <span data-i18n="tabAvailable">Available</span> <span class="count" id="count-available">0</span>
+      </button>
+      <button type="button" role="tab" class="tab" data-tab="registered" aria-selected="false">
+        <span data-i18n="tabRegistered">Registered</span> <span class="count" id="count-registered">0</span>
+      </button>
+      <div class="tab-tools">
+        <input type="search" id="filter" class="small-input" data-i18n-placeholder="filter" placeholder="Filter">
+        <button type="button" class="ghost small" id="copy-all" data-i18n="copyAll">Copy all</button>
+        <button type="button" class="ghost small" id="export" data-i18n="export">Export txt</button>
+      </div>
+    </div>
+
+    <ul class="list" id="list" aria-live="polite"></ul>
+    <p class="empty" id="empty" data-i18n="emptyIdle">Choose your settings on the left and press “Start scan”. Available domains will appear here as they are found.</p>
+  </section>
+</main>
+
+<div class="toast hidden" id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

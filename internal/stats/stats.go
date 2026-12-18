@@ -69,7 +69,7 @@ func (c *Collector) GetTotalWorkers() int {
 
 // GetTotalDomains 获取总域名数量
 func (c *Collector) GetTotalDomains() int64 {
-	return c.totalDomains
+	return atomic.LoadInt64(&c.totalDomains)
 }
 
 // CalculateQPS 计算每秒处理速率
@@ -89,7 +89,7 @@ func (c *Collector) CalculateETA() time.Duration {
 		return 0
 	}
 	processed := atomic.LoadInt64(&c.processedCount)
-	remaining := c.totalDomains - processed
+	remaining := c.GetTotalDomains() - processed
 	if remaining <= 0 {
 		return 0
 	}
@@ -98,11 +98,45 @@ func (c *Collector) CalculateETA() time.Duration {
 
 // GetProgress 获取进度百分比
 func (c *Collector) GetProgress() float64 {
-	if c.totalDomains == 0 {
+	total := c.GetTotalDomains()
+	if total == 0 {
 		return 0
 	}
 	processed := atomic.LoadInt64(&c.processedCount)
-	return float64(processed) / float64(c.totalDomains) * 100
+	return float64(processed) / float64(total) * 100
+}
+
+// SetTotalDomains 在生成结束后用实际数量修正总数（正则过滤会使预估偏大）
+func (c *Collector) SetTotalDomains(total int64) {
+	atomic.StoreInt64(&c.totalDomains, total)
+}
+
+// Snapshot 是某一时刻的统计快照，便于序列化给 UI
+type Snapshot struct {
+	Total         int64   `json:"total"`
+	Processed     int64   `json:"processed"`
+	Available     int64   `json:"available"`
+	ActiveWorkers int64   `json:"activeWorkers"`
+	TotalWorkers  int     `json:"totalWorkers"`
+	Progress      float64 `json:"progress"`
+	QPS           float64 `json:"qps"`
+	ETASeconds    float64 `json:"etaSeconds"`
+	ElapsedSecs   float64 `json:"elapsedSeconds"`
+}
+
+// Snapshot 返回当前统计快照
+func (c *Collector) Snapshot() Snapshot {
+	return Snapshot{
+		Total:         c.GetTotalDomains(),
+		Processed:     c.GetProcessedCount(),
+		Available:     c.GetAvailableCount(),
+		ActiveWorkers: c.GetActiveWorkers(),
+		TotalWorkers:  c.totalWorkers,
+		Progress:      c.GetProgress(),
+		QPS:           c.CalculateQPS(),
+		ETASeconds:    c.CalculateETA().Seconds(),
+		ElapsedSecs:   time.Since(c.startTime).Seconds(),
+	}
 }
 
 // IsTerminal 检测是否为终端环境

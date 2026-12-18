@@ -2,7 +2,10 @@ package generator
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -11,250 +14,274 @@ import (
 	"github.com/dlclark/regexp2"
 )
 
-// DomainGenerator 包含生成的域名和计数信息
-type DomainGenerator struct {
-	Domains     <-chan string
-	TotalCount  int
-	Generated   *int64 // 用atomic操作的计数器
+const (
+	letters = "abcdefghijklmnopqrstuvwxyz"
+	numbers = "0123456789"
+
+	regexMatchTimeout = 100 * time.Millisecond
+	maxRegexLength    = 200
+	maxQuantifiers    = 5
+)
+
+// Options 描述要生成的域名集合。
+// Words 非空时为字典模式，此时 Length 与 Pattern 被忽略。
+type Options struct {
+	Length  int
+	Suffix  string
+	Pattern string // d: 数字, D: 字母, a: 字母+数字
+	Regex   string // 只匹配域名前缀
+	Words   []string
 }
 
-// GenerateDomains 返回一个包含域名和计数信息的结构体
-func GenerateDomains(length int, suffix string, pattern string, regexFilter string, dictFile string) *DomainGenerator {
-	letters := "abcdefghijklmnopqrstuvwxyz"
-	numbers := "0123456789"
+// DomainGenerator 包含生成的域名和计数信息
+type DomainGenerator struct {
+	Domains    <-chan string
+	TotalCount int64           // 生成空间上限（正则过滤前）
+	Generated  *int64          // 实际已生成数量（atomic）
+	Done       <-chan struct{} // 生成结束（含取消）后关闭
+}
 
-	var regex *regexp2.Regexp
-	var err error
-	if regexFilter != "" {
-		// 验证正则表达式复杂度
-		if err := validateRegexComplexity(regexFilter); err != nil {
-			fmt.Printf("Regex pattern rejected: %v\n", err)
-			os.Exit(1)
+// Charset 返回 pattern 对应的字符集
+func Charset(pattern string) (string, error) {
+	switch pattern {
+	case "d":
+		return numbers, nil
+	case "D":
+		return letters, nil
+	case "a":
+		return letters + numbers, nil
+	default:
+		return "", fmt.Errorf("invalid pattern %q: use d (numbers), D (letters) or a (alphanumeric)", pattern)
+	}
+}
+
+// SpaceSize 返回正则过滤前的候选数量上限
+func SpaceSize(opts Options) (int64, error) {
+	if len(opts.Words) > 0 {
+		return int64(len(opts.Words)), nil
+	}
+	charset, err := Charset(opts.Pattern)
+	if err != nil {
+		return 0, err
+	}
+	if opts.Length <= 0 {
+		return 0, fmt.Errorf("length must be positive")
+	}
+	total := int64(1)
+	for i := 0; i < opts.Length; i++ {
+		total *= int64(len(charset))
+		if total < 0 || total > 1<<53 {
+			return 0, fmt.Errorf("length %d is too large for pattern %s", opts.Length, opts.Pattern)
 		}
+	}
+	return total, nil
+}
 
-		regex, err = regexp2.Compile(regexFilter, regexp2.None)
-		if err != nil {
-			fmt.Printf("Invalid regex pattern: %v\n", err)
-			os.Exit(1)
-		}
+// CompileRegex 校验并编译正则；空字符串返回 nil
+func CompileRegex(pattern string) (*regexp2.Regexp, error) {
+	if pattern == "" {
+		return nil, nil
+	}
+	if err := validateRegexComplexity(pattern); err != nil {
+		return nil, fmt.Errorf("regex pattern rejected: %w", err)
+	}
+	regex, err := regexp2.Compile(pattern, regexp2.None)
+	if err != nil {
+		return nil, fmt.Errorf("invalid regex pattern: %w", err)
+	}
+	regex.MatchTimeout = regexMatchTimeout
+	return regex, nil
+}
 
-		// 设置超时保护防止 ReDoS 攻击
-		regex.MatchTimeout = 100 * time.Millisecond
+// Generate 启动生成协程。ctx 取消时停止生成并关闭通道。
+func Generate(ctx context.Context, opts Options) (*DomainGenerator, error) {
+	total, err := SpaceSize(opts)
+	if err != nil {
+		return nil, err
+	}
+	regex, err := CompileRegex(opts.Regex)
+	if err != nil {
+		return nil, err
 	}
 
-	domainChan := make(chan string, 1000) // 缓冲池以提高性能
-	var generated int64 = 0
-	var totalEstimated int
-	
-	// 字典模式或传统模式的预估计算
-	if dictFile != "" {
-		// 字典模式：计算字典中的单词数量
-		if words, err := readDictionaryFile(dictFile); err != nil {
-			fmt.Printf("Error reading dictionary file: %v\n", err)
-			os.Exit(1)
-		} else {
-			totalEstimated = len(words)
+	domainChan := make(chan string, 1000)
+	done := make(chan struct{})
+	var generated int64
+
+	emit := func(name string) bool {
+		if !matches(regex, name) {
+			return true
 		}
-	} else {
-		// 传统模式：计算组合数量
-		var charsetSize int
-		switch pattern {
-		case "d":
-			charsetSize = len(numbers)
-		case "D":
-			charsetSize = len(letters)
-		case "a":
-			charsetSize = len(letters + numbers)
-		}
-		
-		totalEstimated = 1
-		for i := 0; i < length; i++ {
-			totalEstimated *= charsetSize
+		select {
+		case domainChan <- name + opts.Suffix:
+			atomic.AddInt64(&generated, 1)
+			return true
+		case <-ctx.Done():
+			return false
 		}
 	}
 
 	go func() {
+		defer close(done)
 		defer close(domainChan)
-
-		if dictFile != "" {
-			// 字典模式：从文件读取单词
-			generateFromDictionary(domainChan, dictFile, suffix, regex, &generated)
-		} else {
-			// 传统模式：生成字符组合
-			switch pattern {
-			case "d":
-				generateCombinationsIterative(domainChan, numbers, length, suffix, regex, &generated)
-			case "D":
-				generateCombinationsIterative(domainChan, letters, length, suffix, regex, &generated)
-			case "a":
-				generateCombinationsIterative(domainChan, letters+numbers, length, suffix, regex, &generated)
-			default:
-				fmt.Println("Invalid pattern. Use -d for numbers, -D for letters, -a for alphanumeric")
-				os.Exit(1)
-			}
-		}
+		forEachCandidate(ctx, opts, emit)
 	}()
 
-	return &DomainGenerator{
-		Domains:    domainChan,
-		TotalCount: totalEstimated,
-		Generated:  &generated,
+	return &DomainGenerator{Domains: domainChan, TotalCount: total, Generated: &generated, Done: done}, nil
+}
+
+// SampleResult 是正则预览的结果
+type SampleResult struct {
+	Samples   []string // 前 N 个匹配的域名
+	Matched   int64    // 已扫描范围内的匹配数
+	Scanned   int64    // 已扫描的候选数
+	Exhausted bool     // true 表示已扫描完整空间，Matched 为精确值
+}
+
+// Sample 在时间预算内扫描候选空间，用于界面上的实时预览
+func Sample(opts Options, n int, budget time.Duration) (SampleResult, error) {
+	if _, err := SpaceSize(opts); err != nil {
+		return SampleResult{}, err
+	}
+	regex, err := CompileRegex(opts.Regex)
+	if err != nil {
+		return SampleResult{}, err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+
+	var res SampleResult
+	completed := forEachCandidate(ctx, opts, func(name string) bool {
+		res.Scanned++
+		if matches(regex, name) {
+			res.Matched++
+			if len(res.Samples) < n {
+				res.Samples = append(res.Samples, name+opts.Suffix)
+			}
+		}
+		return true
+	})
+	res.Exhausted = completed
+	return res, nil
+}
+
+// forEachCandidate 依次回调每个候选前缀；fn 返回 false 或 ctx 取消时停止。
+// 返回 true 表示完整遍历。
+func forEachCandidate(ctx context.Context, opts Options, fn func(string) bool) bool {
+	if len(opts.Words) > 0 {
+		for i, word := range opts.Words {
+			if i%256 == 0 && ctx.Err() != nil {
+				return false
+			}
+			if !fn(word) {
+				return false
+			}
+		}
+		return true
+	}
+
+	charset, err := Charset(opts.Pattern)
+	if err != nil || opts.Length <= 0 {
+		return true
+	}
+	size := len(charset)
+	buf := make([]byte, opts.Length)
+	idx := make([]int, opts.Length)
+	for i := range buf {
+		buf[i] = charset[0]
+	}
+
+	// 里程表式迭代：避免递归和大整数计数
+	for count := 0; ; count++ {
+		if count%256 == 0 && ctx.Err() != nil {
+			return false
+		}
+		if !fn(string(buf)) {
+			return false
+		}
+		pos := opts.Length - 1
+		for pos >= 0 {
+			idx[pos]++
+			if idx[pos] < size {
+				buf[pos] = charset[idx[pos]]
+				break
+			}
+			idx[pos] = 0
+			buf[pos] = charset[0]
+			pos--
+		}
+		if pos < 0 {
+			return true
+		}
 	}
 }
 
-// generateCombinationsIterative 使用迭代方法而非递归方法防止堆栈溢出
-func generateCombinationsIterative(domainChan chan<- string, charset string, length int, suffix string, regex *regexp2.Regexp, generated *int64) {
-	charsetSize := len(charset)
-	if charsetSize == 0 || length <= 0 {
-		return
+func matches(regex *regexp2.Regexp, name string) bool {
+	if regex == nil {
+		return true
 	}
-
-	// 使用计数器方法生成组合
-	total := 1
-	for i := 0; i < length; i++ {
-		total *= charsetSize
-	}
-
-	for counter := 0; counter < total; counter++ {
-		current := ""
-		temp := counter
-
-		// 从计数器生成域名字符串
-		for i := 0; i < length; i++ {
-			current = string(charset[temp%charsetSize]) + current
-			temp /= charsetSize
-		}
-
-		domain := current + suffix
-		
-		// 正则过滤（只对域名前缀进行匹配）
-		var match bool
-		if regex == nil {
-			match = true
-		} else {
-			var err error
-			match, err = safeRegexMatch(regex, current)
-			if err != nil {
-				// 正则匹配错误时跳过该域名
-				match = false
-			}
-		}
-
-		if match {
-			domainChan <- domain
-			// 使用atomic操作增加计数器
-			atomic.AddInt64(generated, 1)
-		}
-	}
+	ok, err := regex.MatchString(name)
+	return err == nil && ok
 }
 
 // validateRegexComplexity 检查正则表达式的复杂度，防止潜在的 ReDoS 攻击
 func validateRegexComplexity(pattern string) error {
-	// 检查长度限制
-	if len(pattern) > 200 {
-		return fmt.Errorf("regex pattern too long (max 200 characters)")
+	if len(pattern) > maxRegexLength {
+		return fmt.Errorf("regex pattern too long (max %d characters)", maxRegexLength)
 	}
 
-	// 检查已知危险模式
 	dangerousPatterns := []string{
-		"(.*)*",       // 嵌套量词
-		"(.+)+",       // 嵌套量词
-		"(a+)+",       // 经典 ReDoS 模式
-		"(a*)*",       // 嵌套星号
-		"(.{0,})*",    // 复杂嵌套
-		"(\\w+)*\\w*", // 复杂单词匹配
+		"(.*)*",
+		"(.+)+",
+		"(a+)+",
+		"(a*)*",
+		"(.{0,})*",
+		"(\\w+)*\\w*",
 	}
-
 	for _, dangerous := range dangerousPatterns {
 		if strings.Contains(pattern, dangerous) {
 			return fmt.Errorf("detected potentially dangerous regex pattern: %s", dangerous)
 		}
 	}
 
-	// 检查嵌套量词数量
-	nestedCount := strings.Count(pattern, "+") + strings.Count(pattern, "*")
-	if nestedCount > 5 {
-		return fmt.Errorf("too many quantifiers in regex pattern (max 5)")
+	if strings.Count(pattern, "+")+strings.Count(pattern, "*") > maxQuantifiers {
+		return fmt.Errorf("too many quantifiers in regex pattern (max %d)", maxQuantifiers)
 	}
-
 	return nil
 }
 
-// safeRegexMatch 安全地执行正则表达式匹配，包含超时和错误处理
-func safeRegexMatch(regex *regexp2.Regexp, input string) (bool, error) {
-	if regex == nil {
-		return true, nil
-	}
-
-	// 确保超时已设置
-	if regex.MatchTimeout == 0 {
-		regex.MatchTimeout = 100 * time.Millisecond
-	}
-
-	match, err := regex.MatchString(input)
-	if err != nil {
-		return false, fmt.Errorf("regex matching failed for pattern '%s' with input '%s': %w", regex.String(), input, err)
-	}
-
-	return match, nil
-}
-
-// readDictionaryFile 读取字典文件并返回单词列表
-func readDictionaryFile(dictFile string) ([]string, error) {
-	file, err := os.Open(dictFile)
+// ReadDictionaryFile 读取字典文件
+func ReadDictionaryFile(path string) ([]string, error) {
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open dictionary file: %w", err)
 	}
 	defer file.Close()
-
-	var words []string
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		word := strings.TrimSpace(scanner.Text())
-		if word != "" && !strings.Contains(word, " ") {
-			words = append(words, word)
-		}
-	}
-
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading dictionary file: %w", err)
-	}
-
-	if len(words) == 0 {
-		return nil, fmt.Errorf("dictionary file is empty or contains no valid words")
-	}
-
-	return words, nil
+	return ParseDictionary(file)
 }
 
-// generateFromDictionary 从字典文件生成域名
-func generateFromDictionary(domainChan chan<- string, dictFile string, suffix string, regex *regexp2.Regexp, generated *int64) {
-	words, err := readDictionaryFile(dictFile)
-	if err != nil {
-		fmt.Printf("Error reading dictionary: %v\n", err)
-		return
-	}
+// ErrEmptyDictionary 表示字典中没有有效单词
+var ErrEmptyDictionary = errors.New("dictionary is empty or contains no valid words")
 
-	for _, word := range words {
-		domain := word + suffix
-		
-		// 正则过滤（只对域名前缀进行匹配）
-		var match bool
-		if regex == nil {
-			match = true
-		} else {
-			var err error
-			match, err = safeRegexMatch(regex, word)
-			if err != nil {
-				// 正则匹配错误时跳过该域名
-				match = false
-			}
+// ParseDictionary 解析字典内容：每行一个词，忽略空行和含空格的行，去重并转小写
+func ParseDictionary(r io.Reader) ([]string, error) {
+	seen := make(map[string]bool)
+	var words []string
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		word := strings.ToLower(strings.TrimSpace(scanner.Text()))
+		if word == "" || strings.ContainsAny(word, " \t") || seen[word] {
+			continue
 		}
-
-		if match {
-			domainChan <- domain
-			// 使用atomic操作增加计数器
-			atomic.AddInt64(generated, 1)
-		}
+		seen[word] = true
+		words = append(words, word)
 	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("error reading dictionary: %w", err)
+	}
+	if len(words) == 0 {
+		return nil, ErrEmptyDictionary
+	}
+	return words, nil
 }

@@ -8,10 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Graphical interface** (`domain-scanner ui`, #15): local web page with live regex preview, scan estimate, real-time results, copy/export, equivalent command line, English by default with a Chinese toggle, light/dark theme
+- **Interactive menu and terminal wizard** when run with no arguments in a terminal (e.g. double-clicking on Windows)
+- **Graceful stop**: `Ctrl+C` stops the scan and saves results found so far; press again to quit immediately
+- `-version` flag; version is now injected at build time instead of hard-coded
+- `RESERVED_RULE` signature for domains matched by built-in reserved rules
 
 ### Changed
+- **Behavior change**: running with no arguments in an interactive terminal now shows a menu instead of immediately scanning `.li` 3-letter domains. Non-interactive runs (scripts, pipes) behave as before
+- **Behavior change**: the performance warning now triggers above 1,000,000 candidates instead of `length > 5`, and also applies to dictionary mode
+- Dictionary mode output files are named after the dictionary (`available_domains_dict_<name>_<tld>.txt`) instead of the ignored `-p`/`-l` values
+- Dictionary words are lower-cased and de-duplicated
+- Each domain is now checked once; previously every domain's DNS/WHOIS/SSL lookups ran twice
+- Scan logic moved into a UI-independent `internal/scanner` package shared by the CLI, wizard and web UI
 
 ### Fixed
+- Invalid regex / pattern / dictionary errors no longer call `os.Exit` from inside the generator
+- Data race on the total domain count used by the progress display
 
 ## [1.3.4] - 2025-09-02
 
