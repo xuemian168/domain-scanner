@@ -25,7 +25,8 @@ counted as *no ground truth* and left out of the scores.
 
 **Checker.** `domain.Check` runs on every name with 12 workers in parallel, exactly as a scan would.
 
-**Scores.** *Free* is the positive class.
+**Scores.** *Free* is the positive class. Intervals are exact (Clopper–Pearson) 95% binomial
+confidence intervals; with every answer correct they show how small an error rate the sample can rule out.
 
 - **Wrongly available (FP)**: registered, but reported available. This is the costly mistake.
 - **Missed free (FN)**: free, but reported unavailable.
@@ -37,15 +38,32 @@ had to cope with.
 
 ## Results
 
-| Run | Checker | TLDs | Names | Scored | FP | FN | Precision | Recall | Median | p90 | Max | Wall time |
-|-----|---------|------|-------|--------|----|----|-----------|--------|--------|-----|-----|-----------|
-| A | v1.5.1 (DNS + WHOIS + TLS) | 9 | 152 | 147 | 0 | 31 | 100% | **64.4%** | 50.7 s | 2 m 29 s | 4 m 54 s | 858 s |
-| B | v1.6.0 (RDAP first) | 9 | 152 | 142 | 0 | 0 | 100% | **100%** | 0.3 s | 2.0 s | 1 m 3 s | 90 s |
-| C | v1.6.0 (RDAP first) | 8 | 134 | 134 | 0 | 0 | 100% | **100%** | 0.4 s | 3.3 s | 1 m 9 s | 287 s |
+| Run | Checker | TLDs | Names | Scored | Free found (recall) | Registered reported available | Median | p90 | Max | Wall time |
+|-----|---------|------|-------|--------|---------------------|-------------------------------|--------|-----|-----|-----------|
+| A | v1.5.1 (DNS + WHOIS + TLS) | 9 | 152 | 147 | 56 / 87 = 64.4% (53.4–74.4%) | 0 / 60 (0–6.0%) | 50.7 s | 2 m 29 s | 4 m 54 s | 858 s |
+| B | v1.6.0 (RDAP first) | 9 | 152 | 142 | 84 / 84 (95.7–100%) | 0 / 58 (0–6.2%) | 0.3 s | 2.0 s | 1 m 3 s | 90 s |
+| C | v1.6.0 (RDAP first) | 8 | 134 | 134 | 77 / 77 (95.3–100%) | 0 / 57 (0–6.3%) | 0.4 s | 3.3 s | 1 m 9 s | 287 s |
+
+Brackets are exact (Clopper–Pearson) 95% confidence intervals. Pooling runs B and C, v1.6.0 found
+161 of 161 free names (97.7–100%) and reported 0 of 115 registered names as available (0–3.2%).
+These are statements about agreement with RDAP on these samples, not guarantees for every name or TLD.
 
 Runs A and B use seed 1, so they check the same names. Run C uses seed 2 and leaves out `.li`, whose
 registry was rate-limiting this network after runs A and B. In runs A and B, `.cz` did not answer for
 5 and 10 names respectively, so those names were not scored.
+
+![Recall per TLD, v1.5.1 vs v1.6.0](img/benchmark_recall.png)
+
+*Free names found per TLD on the same seed-1 sample (runs A and B). Labels give the counts; with 3 to 15
+free names per TLD, single-TLD percentages are coarse. For `.cz` the scored names differ between runs
+because the registry did not answer for some of them.*
+
+![Time to check one domain](img/benchmark_time.png)
+
+*Time to check each domain, log scale. Each dot is one domain; the box spans Q1 to Q3. v1.5.1 is
+bimodal: about a quarter of names resolve within 2 s, most wait about 51 s for WHOIS retries and
+timeouts. v1.6.0's slow tail (about 1 min) is `.cz` backing off after HTTP 503. Raw times:
+[data/check_times.csv](data/check_times.csv).*
 
 ### Per TLD
 
@@ -72,8 +90,9 @@ Each cell is TP / FP / TN / FN.
 - **Speed.** Most names are settled by a single RDAP request. The slow tail is `.cz`, whose RDAP
   server returns 503 under parallel load; the checker backs off and retries, which takes up to a
   minute.
-- **No false "available" in any run.** Both checkers are conservative; v1.6.0 also reports a
-  registry refusal as an error rather than guessing.
+- **No false "available" in these samples.** Both checkers are conservative; v1.6.0 also reports a
+  registry refusal as an error rather than guessing. With 57 to 60 registered names per run, the
+  data still allow a false "available" rate of up to about 6%.
 
 ## Limitations
 
@@ -82,8 +101,8 @@ Each cell is TP / FP / TN / FN.
   Run A, where the checker did not use RDAP, is the independent comparison.
 - **Free is not the same as registrable at the normal price.** RDAP does not flag premium or
   registry-reserved names.
-- **Small samples.** 134 to 152 names over 8 or 9 TLDs; treat the numbers as a sanity check, not a
-  census.
+- **Small samples.** 134 to 152 names over 8 or 9 TLDs, and as few as 3 to 15 free names per TLD;
+  per-TLD figures in particular are a sanity check, not a census.
 - **One network.** Results from other networks, especially for the DNS fallback, may differ.
 
 ## Reproduce

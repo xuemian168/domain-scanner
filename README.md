@@ -23,7 +23,7 @@ Prefer not to install anything? Try the hosted version at **[zli.li](https://zli
 - **Bulk check a word list**: brand ideas, dictionary words or keywords (`-dict words.txt -s .com`)
 - **Pattern hunting**: repeated letters like `aaa.li`, names starting with `ab`, letter-digit mixes (`-r "^(.)\\1{2}$"`)
 - **Numeric domains**: every available 4-digit `.cz` or `.cx` domain (`-l 4 -p d -s .cz`)
-- **Reduce false positives**: a domain is reported available only when the registry says so; if it cannot be asked, the result is an error, never "available"
+- **Reduce false positives**: a domain is reported available only when the registry (over RDAP, or WHOIS as a fallback) says it is free; if no registry answers, the result is an error, not "available"
 
 ## Quick Start
 
@@ -294,15 +294,23 @@ Match previously captured groups using `\1`, `\2`, etc. All regex patterns match
 
 ## Accuracy
 
-A live end-to-end test compares the checker with each registry's own answer on random samples
+A live end-to-end test compares the checker with each registry's own RDAP answer on random samples
 (brand names, 3- to 11-character names) across 9 TLDs. Results from December 2026; full method,
 per-TLD tables and limits in **[docs/BENCHMARK.md](docs/BENCHMARK.md)**.
 
-| Checker | Names scored | Wrongly reported available | Free names found (recall) | Median time per domain |
-|---------|--------------|----------------------------|---------------------------|------------------------|
-| v1.5.1 (DNS + WHOIS + TLS) | 147 | 0 | 64.4% (none for `.li`, `.cx`) | 50.7 s |
-| **v1.6.0 (RDAP first)**, seed 1 | 142 | 0 | **100%** | **0.3 s** |
-| **v1.6.0 (RDAP first)**, seed 2 | 134 | 0 | **100%** | **0.4 s** |
+<img src="docs/img/benchmark_recall.png" alt="Free domains found per TLD, v1.5.1 vs v1.6.0" width="49%"/> <img src="docs/img/benchmark_time.png" alt="Time to check one domain, v1.5.1 vs v1.6.0" width="49%"/>
+
+| Checker | Free names found (recall) | Registered names reported available | Median time per domain |
+|---------|---------------------------|-------------------------------------|------------------------|
+| v1.5.1 (DNS + WHOIS + TLS), seed 1 | 56 / 87 = 64% (95% CI 53–74%) | 0 / 60 | 50.7 s |
+| **v1.6.0 (RDAP first)**, seed 1 | **84 / 84** (95% CI 95.7–100%) | **0 / 58** | **0.3 s** |
+| **v1.6.0 (RDAP first)**, seed 2 | **77 / 77** (95% CI 95.3–100%) | **0 / 57** | **0.4 s** |
+
+Read this as "v1.6.0 agreed with the registry on every name in these samples", not as a guarantee:
+with about 80 free and 60 registered names per run, the data rule out a miss rate above ~5% and a
+false "available" rate above ~6% (both runs together: ~2% and ~3%). The reference answers come from
+RDAP, which v1.6.0 also uses, so the test checks that RDAP is read correctly; the v1.5.1 row is the
+comparison that does not depend on it.
 
 Limits: a free answer from RDAP does not rule out premium or registry-reserved names. SWITCH (`.li`, `.ch`) rate-limits RDAP strictly and blocks WHOIS, so large `.li` scans need a long `-delay`; refused queries are counted as errors.
 
@@ -375,7 +383,7 @@ This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE)
 ## Recent Updates
 
 ### v1.6.0
-- **Accurate by default**: Asks the registry over RDAP first. In the end-to-end test every free domain was found (was 64%), with no registered domain reported as available, and each check takes well under a second (was ~51 s)
+- **Registry first**: Asks the registry over RDAP first. In the end-to-end test it found 84 of 84 free names (v1.5.1: 56 of 87) and reported none of 58 registered names as available; the median check took 0.3 s (v1.5.1: 51 s). See [docs/BENCHMARK.md](docs/BENCHMARK.md) for sample sizes and limits
 - **`.li` and `.cx` work again**: their WHOIS servers refuse or time out; RDAP answers instead
 - **Honest errors**: when a registry rate-limits or no server answers, the domain is counted as an error instead of silently "registered"
 - **`go install` version**: `-version` shows the installed module version
