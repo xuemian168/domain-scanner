@@ -294,14 +294,15 @@ Match previously captured groups using `\1`, `\2`, etc. All regex patterns match
 
 ## Accuracy
 
-An end-to-end test checks random samples (brand names, short names and long random names) against each registry's own RDAP answer. Two runs with different seeds in December 2026:
+A live end-to-end test compares the checker with each registry's own answer on random samples
+(brand names, 3- to 11-character names) across 9 TLDs. Results from December 2026; full method,
+per-TLD tables and limits in **[docs/BENCHMARK.md](docs/BENCHMARK.md)**.
 
-| Run | TLDs | Domains | Wrongly reported available | Missed available | Median time per domain |
-|-----|------|---------|----------------------------|------------------|------------------------|
-| seed 1 | com net org io ai li cx cz de | 152 | 0 | 0 | 0.3 s |
-| seed 2 | com net org io ai cx cz de | 134 | 0 | 0 | 0.4 s |
-
-Before v1.6.0 (DNS/WHOIS only) the same seed-1 sample found only 64% of the free domains, none at all for `.li` and `.cx`, and took 51 s per domain.
+| Checker | Names scored | Wrongly reported available | Free names found (recall) | Median time per domain |
+|---------|--------------|----------------------------|---------------------------|------------------------|
+| v1.5.1 (DNS + WHOIS + TLS) | 147 | 0 | 64.4% (none for `.li`, `.cx`) | 50.7 s |
+| **v1.6.0 (RDAP first)**, seed 1 | 142 | 0 | **100%** | **0.3 s** |
+| **v1.6.0 (RDAP first)**, seed 2 | 134 | 0 | **100%** | **0.4 s** |
 
 Limits: a free answer from RDAP does not rule out premium or registry-reserved names. SWITCH (`.li`, `.ch`) rate-limits RDAP strictly and blocks WHOIS, so large `.li` scans need a long `-delay`; refused queries are counted as errors.
 
