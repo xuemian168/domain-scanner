@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
 ### Added
 - **Graphical interface** (`domain-scanner ui`, #15): local web page with live regex preview, scan estimate, real-time results, copy/export, equivalent command line, English by default with a Chinese toggle, light/dark theme
 - **Interactive menu and terminal wizard** when run with no arguments in a terminal (e.g. double-clicking on Windows)

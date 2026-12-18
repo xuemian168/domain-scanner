@@ -299,6 +299,12 @@ This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE)
 
 ## Recent Updates
 
+### v1.5.0 - 2026-12-18
+- **Graphical Interface**: `domain-scanner ui` opens a local web page — no commands to remember (#15)
+- **Interactive Menu & Wizard**: Running with no arguments in a terminal offers the web UI or a step-by-step wizard
+- **Graceful Stop**: `Ctrl+C` saves the results found so far
+- **Faster Checks**: Each domain is now checked once instead of twice
+
 ### v1.3.4 - 2025-09-02
 - **Dictionary Input**: New `-dict` parameter for word-based domain generation from text files
 - **Smart Mode Detection**: Intelligent switching between dictionary and pattern-based generation
