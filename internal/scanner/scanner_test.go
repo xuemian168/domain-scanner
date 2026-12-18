@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// fakeChecker：以 "a" 开头的域名可用，"e" 开头报错，其余已注册
+// fakeChecker: names starting with "a" are available, "e" return an error, the rest are registered.
 var fakeChecker = CheckerFunc(func(d string) (bool, []string, error) {
 	switch d[0] {
 	case 'a':

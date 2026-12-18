@@ -7,12 +7,12 @@ import (
 	"strings"
 )
 
-// Prompter 封装逐行读取的交互提问
+// Prompter wraps line-by-line interactive prompts.
 type Prompter struct {
 	r *bufio.Reader
 }
 
-// NewPrompter 创建提问器
+// NewPrompter creates a Prompter.
 func NewPrompter(r *bufio.Reader) *Prompter { return &Prompter{r: r} }
 
 func (p *Prompter) readLine() (string, bool) {
@@ -24,7 +24,7 @@ func (p *Prompter) readLine() (string, bool) {
 	return line, true
 }
 
-// String 读取字符串，空输入返回默认值；validate 为 nil 时不校验
+// String reads a string and returns def on empty input; no validation is done when validate is nil.
 func (p *Prompter) String(label, def string, validate func(string) error) (string, error) {
 	for {
 		if def != "" {
@@ -50,7 +50,7 @@ func (p *Prompter) String(label, def string, validate func(string) error) (strin
 	}
 }
 
-// Int 读取 [min, max] 范围内的整数
+// Int reads an integer in the range [min, max].
 func (p *Prompter) Int(label string, def, min, max int) (int, error) {
 	s, err := p.String(label, strconv.Itoa(def), func(s string) error {
 		n, err := strconv.Atoi(s)
@@ -65,7 +65,7 @@ func (p *Prompter) Int(label string, def, min, max int) (int, error) {
 	return strconv.Atoi(s)
 }
 
-// Choice 从带编号的选项中选择，返回下标
+// Choice selects from numbered options and returns the index.
 func (p *Prompter) Choice(label string, options []string, def int) (int, error) {
 	fmt.Println(label)
 	for i, o := range options {
@@ -75,7 +75,7 @@ func (p *Prompter) Choice(label string, options []string, def int) (int, error) 
 	return n - 1, err
 }
 
-// Confirm 是/否确认
+// Confirm asks a yes/no question.
 func Confirm(r *bufio.Reader, label string, def bool) bool {
 	hint := "y/N"
 	if def {

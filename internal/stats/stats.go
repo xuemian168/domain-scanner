@@ -1,3 +1,4 @@
+// Package stats collects and renders real-time scan statistics.
 package stats
 
 import (
@@ -8,7 +9,7 @@ import (
 	"golang.org/x/term"
 )
 
-// Collector 实时统计收集器
+// Collector tracks real-time scan statistics.
 type Collector struct {
 	totalDomains   int64
 	processedCount int64
@@ -18,7 +19,7 @@ type Collector struct {
 	startTime      time.Time
 }
 
-// NewCollector 创建新的统计收集器
+// NewCollector creates a new Collector.
 func NewCollector(totalDomains int64, totalWorkers int) *Collector {
 	return &Collector{
 		totalDomains: totalDomains,
@@ -27,52 +28,52 @@ func NewCollector(totalDomains int64, totalWorkers int) *Collector {
 	}
 }
 
-// IncrementProcessed 增加已处理计数
+// IncrementProcessed increments the processed count.
 func (c *Collector) IncrementProcessed() {
 	atomic.AddInt64(&c.processedCount, 1)
 }
 
-// IncrementAvailable 增加可用域名计数
+// IncrementAvailable increments the available domain count.
 func (c *Collector) IncrementAvailable() {
 	atomic.AddInt64(&c.availableCount, 1)
 }
 
-// IncrementActiveWorkers 增加活跃 Worker 计数
+// IncrementActiveWorkers increments the active worker count.
 func (c *Collector) IncrementActiveWorkers() {
 	atomic.AddInt64(&c.activeWorkers, 1)
 }
 
-// DecrementActiveWorkers 减少活跃 Worker 计数
+// DecrementActiveWorkers decrements the active worker count.
 func (c *Collector) DecrementActiveWorkers() {
 	atomic.AddInt64(&c.activeWorkers, -1)
 }
 
-// GetProcessedCount 获取已处理数量
+// GetProcessedCount returns the number of processed domains.
 func (c *Collector) GetProcessedCount() int64 {
 	return atomic.LoadInt64(&c.processedCount)
 }
 
-// GetAvailableCount 获取可用域名数量
+// GetAvailableCount returns the number of available domains.
 func (c *Collector) GetAvailableCount() int64 {
 	return atomic.LoadInt64(&c.availableCount)
 }
 
-// GetActiveWorkers 获取活跃 Worker 数量
+// GetActiveWorkers returns the number of active workers.
 func (c *Collector) GetActiveWorkers() int64 {
 	return atomic.LoadInt64(&c.activeWorkers)
 }
 
-// GetTotalWorkers 获取总 Worker 数量
+// GetTotalWorkers returns the total number of workers.
 func (c *Collector) GetTotalWorkers() int {
 	return c.totalWorkers
 }
 
-// GetTotalDomains 获取总域名数量
+// GetTotalDomains returns the total number of domains.
 func (c *Collector) GetTotalDomains() int64 {
 	return atomic.LoadInt64(&c.totalDomains)
 }
 
-// CalculateQPS 计算每秒处理速率
+// CalculateQPS returns the processing rate in queries per second.
 func (c *Collector) CalculateQPS() float64 {
 	elapsed := time.Since(c.startTime).Seconds()
 	if elapsed < 1 {
@@ -82,7 +83,7 @@ func (c *Collector) CalculateQPS() float64 {
 	return float64(processed) / elapsed
 }
 
-// CalculateETA 计算预估剩余时间
+// CalculateETA returns the estimated remaining time.
 func (c *Collector) CalculateETA() time.Duration {
 	qps := c.CalculateQPS()
 	if qps < 0.001 {
@@ -96,7 +97,7 @@ func (c *Collector) CalculateETA() time.Duration {
 	return time.Duration(float64(remaining)/qps) * time.Second
 }
 
-// GetProgress 获取进度百分比
+// GetProgress returns the progress as a percentage.
 func (c *Collector) GetProgress() float64 {
 	total := c.GetTotalDomains()
 	if total == 0 {
@@ -106,12 +107,12 @@ func (c *Collector) GetProgress() float64 {
 	return float64(processed) / float64(total) * 100
 }
 
-// SetTotalDomains 在生成结束后用实际数量修正总数（正则过滤会使预估偏大）
+// SetTotalDomains corrects the total with the actual count once generation ends (regex filtering makes the estimate too high).
 func (c *Collector) SetTotalDomains(total int64) {
 	atomic.StoreInt64(&c.totalDomains, total)
 }
 
-// Snapshot 是某一时刻的统计快照，便于序列化给 UI
+// Snapshot is a point-in-time copy of the statistics, suitable for serializing to the UI.
 type Snapshot struct {
 	Total         int64   `json:"total"`
 	Processed     int64   `json:"processed"`
@@ -124,7 +125,7 @@ type Snapshot struct {
 	ElapsedSecs   float64 `json:"elapsedSeconds"`
 }
 
-// Snapshot 返回当前统计快照
+// Snapshot returns the current statistics snapshot.
 func (c *Collector) Snapshot() Snapshot {
 	return Snapshot{
 		Total:         c.GetTotalDomains(),
@@ -139,7 +140,7 @@ func (c *Collector) Snapshot() Snapshot {
 	}
 }
 
-// IsTerminal 检测是否为终端环境
+// IsTerminal reports whether stdout is a terminal.
 func IsTerminal() bool {
 	return term.IsTerminal(int(os.Stdout.Fd()))
 }

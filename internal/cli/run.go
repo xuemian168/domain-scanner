@@ -1,4 +1,4 @@
-// Package cli 负责终端交互：扫描输出、性能提示、交互向导。
+// Package cli handles terminal interaction: scan output, performance warnings and the interactive wizard.
 package cli
 
 import (
@@ -15,9 +15,11 @@ import (
 	"github.com/xuemian168/domain-scanner/internal/stats"
 )
 
-// RunScan 在终端中执行一次扫描并保存结果文件
-func RunScan(cfg scanner.Config, force bool, in io.Reader) error {
-	scan, err := scanner.New(cfg, scanner.NetworkChecker)
+// RunScan runs a scan in the terminal and writes the result files to the
+// current directory. If the scan is large and force is false, it asks for
+// confirmation on in.
+func RunScan(cfg scanner.Config, force bool, in io.Reader, checker scanner.Checker) error {
+	scan, err := scanner.New(cfg, checker)
 	if err != nil {
 		return err
 	}
@@ -53,8 +55,8 @@ func RunScan(cfg scanner.Config, force bool, in io.Reader) error {
 	return saveAndSummarize(cfg, sum)
 }
 
-// interruptContext：第一次 Ctrl+C 取消扫描并保存已有结果（需等待进行中的查询结束），
-// 第二次 Ctrl+C 立即退出
+// interruptContext: the first Ctrl+C cancels the scan and saves existing results (in-flight queries must finish first);
+// the second Ctrl+C exits immediately.
 func interruptContext() (context.Context, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	sigs := make(chan os.Signal, 2)
@@ -97,7 +99,7 @@ func printResult(r scanner.Result, showRegistered, isTTY bool) {
 	}
 	switch {
 	case r.Err != nil:
-		// 终端模式下不显示错误，避免干扰状态栏
+		// do not show errors in terminal mode, to avoid disturbing the status bar
 		if !isTTY {
 			fmt.Printf("[ERROR] %s: %v\n", r.Domain, r.Err)
 		}
@@ -173,7 +175,7 @@ func printLargeScanWarning(cfg scanner.Config, est scanner.Estimate) {
 	fmt.Println("═══════════════════════════════════════════════════════")
 }
 
-// HumanDuration 将时长格式化为易读字符串
+// HumanDuration formats a duration as a human-readable string.
 func HumanDuration(d time.Duration) string {
 	switch {
 	case d >= 24*time.Hour:

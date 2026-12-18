@@ -6,10 +6,11 @@
 [![Downloads](https://img.shields.io/github/downloads/xuemian168/domain-scanner/total)](https://github.com/xuemian168/domain-scanner/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/xuemian168/domain-scanner.svg)](https://pkg.go.dev/github.com/xuemian168/domain-scanner)
 [![Go Report Card](https://goreportcard.com/badge/github.com/xuemian168/domain-scanner)](https://goreportcard.com/report/github.com/xuemian168/domain-scanner)
+[![codecov](https://codecov.io/gh/xuemian168/domain-scanner/branch/main/graph/badge.svg)](https://codecov.io/gh/xuemian168/domain-scanner)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/xuemian168/domain-scanner.svg?style=social)](https://github.com/xuemian168/domain-scanner/stargazers)
 
-**批量找出还能注册的域名。** 域名扫描器会生成候选域名（例如所有 3 位字母 `.li`、所有 4 位数字 `.com`、字典里的每个单词，或任意正则描述的名字），再逐个通过 DNS、WHOIS 和 SSL 检查，告诉你哪些还没被注册。支持**命令行**和**本地网页界面**，Windows、macOS、Linux 均可使用。
+**批量找出还能注册的域名。** 域名扫描器会生成候选域名（例如所有 3 位字母 `.li`、所有 4 位数字 `.com`、字典里的每个单词，或任意正则描述的名字），再逐个向注册局查询（优先 RDAP，DNS、WHOIS、SSL 作为后备），告诉你哪些还没被注册。支持**命令行**和**本地网页界面**，Windows、macOS、Linux 均可使用。
 
 不想安装？可以直接使用网页版 **[zli.li](https://zli.li)**。
 
@@ -21,7 +22,7 @@
 - **批量查单词**：品牌备选名、字典单词、关键词（`-dict words.txt -s .com`）
 - **按规律筛选**：叠字域名如 `aaa.li`、以 `ab` 开头、字母数字组合（`-r "^(.)\\1{2}$"`）
 - **数字域名**：所有可注册的 4 位数字 `.cz`、`.cx` 域名（`-l 4 -p d -s .cz`）
-- **减少误报**：只有 DNS、WHOIS、SSL 都确认未注册时才报告为可注册
+- **减少误报**：只有注册局确认未注册时才报告为可注册；查询不到时记为错误，绝不报告为可注册
 
 ## 快速开始
 
@@ -40,7 +41,7 @@ domain-scanner -l 3 -s .li -p D
   - 读取字典文件（每行一个单词）进行基于单词的域名生成
   - 智能模式检测，自动切换字典模式和模式生成
   - 支持对字典单词进行正则表达式过滤
-- **多方法验证**：使用多种方法检查域名可用性：
+- **注册局优先验证**：先通过 RDAP 询问该域名的注册局，失败时再回退到：
   - DNS 记录（NS、A、MX）
   - WHOIS 信息
   - SSL 证书验证
@@ -227,6 +228,7 @@ go run main.go -l 6 -s .com -p D -force
 ```
 
 ### 验证签名说明
+- `RDAP`：注册局的 RDAP 服务器确认域名已注册
 - `DNS_NS`：域名有名称服务器记录
 - `DNS_A`：域名有 IP 地址记录
 - `DNS_MX`：域名有邮件服务器记录
@@ -240,10 +242,32 @@ go run main.go -l 6 -s .com -p D -force
 - 已注册域名：`registered_domains_[模式]_[长度]_[后缀].txt`
 - 字典模式：`available_domains_dict_[字典文件名]_[后缀].txt`（不同字典的结果不再互相覆盖）
 
+## 准确度
+
+端到端测试随机抽取域名（品牌词、短域名、长随机名），与各注册局自己的 RDAP 结果对比。2026 年 12 月用两个不同种子各跑一次：
+
+| 轮次 | 后缀 | 域名数 | 已注册却报可注册 | 漏报可注册 | 每个域名耗时中位数 |
+|------|------|--------|------------------|------------|--------------------|
+| seed 1 | com net org io ai li cx cz de | 152 | 0 | 0 | 0.3 秒 |
+| seed 2 | com net org io ai cx cz de | 134 | 0 | 0 | 0.4 秒 |
+
+v1.6.0 之前（只用 DNS/WHOIS），同样的 seed 1 样本只找出 64% 的可注册域名，`.li` 和 `.cx` 一个都找不到，每个域名要 51 秒。
+
+局限：RDAP 说未注册，不代表一定不是溢价域名或注册局保留域名。SWITCH（`.li`、`.ch`）对 RDAP 限流很严且屏蔽 WHOIS，大批量扫描 `.li` 需要较长的 `-delay`；被拒绝的查询计为错误。
+
+自己运行（需要联网）：
+
+```bash
+go test -tags e2e -run TestAccuracy -v -timeout 60m ./internal/domain
+# E2E_SEED=2 换一组样本；E2E_TLDS=com,de 限定后缀
+```
+
 ## 错误处理
 
 工具包含强大的错误处理机制：
+- RDAP 遇到限流（HTTP 429）或服务器错误会自动重试，遵守 `Retry-After`，每个注册局最多 4 个并发请求
 - WHOIS 查询自动重试机制（3次尝试）
+- 注册局拒绝回答（限流）或没有任何服务器应答时，该域名计为**错误**，既不算已注册也不算可注册——请放慢速度（`-delay`、减少 `-workers`）后重新扫描
 - SSL 证书检查超时设置
 - 优雅处理网络问题
 - 详细的错误报告
@@ -294,6 +318,14 @@ git push origin feature/your-feature-name
 本项目采用 AGPL-3.0 许可证 - 详情请参阅 [LICENSE](LICENSE) 文件。
 
 ## 最近更新
+
+### v1.6.0
+- **默认更准**：优先通过 RDAP 询问注册局。端到端测试中找出了全部可注册域名（之前 64%），没有把已注册域名报成可注册，每个域名不到 1 秒（之前约 51 秒）
+- **`.li`、`.cx` 恢复可用**：它们的 WHOIS 服务器拒绝或超时，改由 RDAP 回答
+- **如实报错**：注册局限流或无服务器应答时计为错误，不再悄悄当成"已注册"
+- **`go install` 版本号**：`-version` 显示安装的模块版本
+- **测试**：覆盖率 90%+，`e2e` 构建标签下的实网准确度测试，覆盖率上报 Codecov
+- **API**：删除未使用的 `domain.CheckDomainAvailability`，请使用 `domain.Check`
 
 ### v1.5.1 - 2026-12-18
 - **Go 安装**：现在可以用 `go install github.com/xuemian168/domain-scanner@latest` 安装

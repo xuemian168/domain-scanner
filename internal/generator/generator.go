@@ -1,3 +1,4 @@
+// Package generator produces candidate domain names from patterns, regexes and dictionaries.
 package generator
 
 import (
@@ -23,25 +24,25 @@ const (
 	maxQuantifiers    = 5
 )
 
-// Options 描述要生成的域名集合。
-// Words 非空时为字典模式，此时 Length 与 Pattern 被忽略。
+// Options describes the set of domains to generate.
+// When Words is non-empty the generator is in dictionary mode and Length and Pattern are ignored.
 type Options struct {
 	Length  int
 	Suffix  string
-	Pattern string // d: 数字, D: 字母, a: 字母+数字
-	Regex   string // 只匹配域名前缀
+	Pattern string // d: digits, D: letters, a: letters and digits
+	Regex   string // matches the domain prefix only
 	Words   []string
 }
 
-// DomainGenerator 包含生成的域名和计数信息
+// DomainGenerator holds the generated domains and count information.
 type DomainGenerator struct {
 	Domains    <-chan string
-	TotalCount int64           // 生成空间上限（正则过滤前）
-	Generated  *int64          // 实际已生成数量（atomic）
-	Done       <-chan struct{} // 生成结束（含取消）后关闭
+	TotalCount int64           // upper bound of the generation space (before regex filtering)
+	Generated  *int64          // number actually generated (atomic)
+	Done       <-chan struct{} // closed when generation finishes (including cancellation)
 }
 
-// Charset 返回 pattern 对应的字符集
+// Charset returns the character set for pattern.
 func Charset(pattern string) (string, error) {
 	switch pattern {
 	case "d":
@@ -55,7 +56,7 @@ func Charset(pattern string) (string, error) {
 	}
 }
 
-// SpaceSize 返回正则过滤前的候选数量上限
+// SpaceSize returns the upper bound of candidates before regex filtering.
 func SpaceSize(opts Options) (int64, error) {
 	if len(opts.Words) > 0 {
 		return int64(len(opts.Words)), nil
@@ -77,7 +78,7 @@ func SpaceSize(opts Options) (int64, error) {
 	return total, nil
 }
 
-// CompileRegex 校验并编译正则；空字符串返回 nil
+// CompileRegex validates and compiles a regex; an empty string returns nil.
 func CompileRegex(pattern string) (*regexp2.Regexp, error) {
 	if pattern == "" {
 		return nil, nil
@@ -93,7 +94,7 @@ func CompileRegex(pattern string) (*regexp2.Regexp, error) {
 	return regex, nil
 }
 
-// Generate 启动生成协程。ctx 取消时停止生成并关闭通道。
+// Generate starts the generator goroutine. When ctx is canceled it stops generating and closes the channel.
 func Generate(ctx context.Context, opts Options) (*DomainGenerator, error) {
 	total, err := SpaceSize(opts)
 	if err != nil {
@@ -130,15 +131,15 @@ func Generate(ctx context.Context, opts Options) (*DomainGenerator, error) {
 	return &DomainGenerator{Domains: domainChan, TotalCount: total, Generated: &generated, Done: done}, nil
 }
 
-// SampleResult 是正则预览的结果
+// SampleResult is the result of a regex preview.
 type SampleResult struct {
-	Samples   []string // 前 N 个匹配的域名
-	Matched   int64    // 已扫描范围内的匹配数
-	Scanned   int64    // 已扫描的候选数
-	Exhausted bool     // true 表示已扫描完整空间，Matched 为精确值
+	Samples   []string // first N matching domains
+	Matched   int64    // number of matches within the scanned range
+	Scanned   int64    // number of candidates scanned
+	Exhausted bool     // true means the full space was scanned and Matched is exact
 }
 
-// Sample 在时间预算内扫描候选空间，用于界面上的实时预览
+// Sample scans the candidate space within a time budget, for live preview in the UI.
 func Sample(opts Options, n int, budget time.Duration) (SampleResult, error) {
 	if _, err := SpaceSize(opts); err != nil {
 		return SampleResult{}, err
@@ -166,8 +167,8 @@ func Sample(opts Options, n int, budget time.Duration) (SampleResult, error) {
 	return res, nil
 }
 
-// forEachCandidate 依次回调每个候选前缀；fn 返回 false 或 ctx 取消时停止。
-// 返回 true 表示完整遍历。
+// forEachCandidate calls fn for each candidate prefix in turn; it stops when fn returns false or ctx is canceled.
+// It returns true if the traversal completed.
 func forEachCandidate(ctx context.Context, opts Options, fn func(string) bool) bool {
 	if len(opts.Words) > 0 {
 		for i, word := range opts.Words {
@@ -192,7 +193,7 @@ func forEachCandidate(ctx context.Context, opts Options, fn func(string) bool) b
 		buf[i] = charset[0]
 	}
 
-	// 里程表式迭代：避免递归和大整数计数
+	// odometer-style iteration: avoids recursion and big-integer counters
 	for count := 0; ; count++ {
 		if count%256 == 0 && ctx.Err() != nil {
 			return false
@@ -225,7 +226,7 @@ func matches(regex *regexp2.Regexp, name string) bool {
 	return err == nil && ok
 }
 
-// validateRegexComplexity 检查正则表达式的复杂度，防止潜在的 ReDoS 攻击
+// validateRegexComplexity checks regex complexity to prevent potential ReDoS attacks.
 func validateRegexComplexity(pattern string) error {
 	if len(pattern) > maxRegexLength {
 		return fmt.Errorf("regex pattern too long (max %d characters)", maxRegexLength)
@@ -251,7 +252,7 @@ func validateRegexComplexity(pattern string) error {
 	return nil
 }
 
-// ReadDictionaryFile 读取字典文件
+// ReadDictionaryFile reads a dictionary file.
 func ReadDictionaryFile(path string) ([]string, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -261,10 +262,10 @@ func ReadDictionaryFile(path string) ([]string, error) {
 	return ParseDictionary(file)
 }
 
-// ErrEmptyDictionary 表示字典中没有有效单词
+// ErrEmptyDictionary indicates the dictionary contains no valid words.
 var ErrEmptyDictionary = errors.New("dictionary is empty or contains no valid words")
 
-// ParseDictionary 解析字典内容：每行一个词，忽略空行和含空格的行，去重并转小写
+// ParseDictionary parses dictionary content: one word per line; blank lines and lines containing spaces are ignored; words are deduplicated and lowercased.
 func ParseDictionary(r io.Reader) ([]string, error) {
 	seen := make(map[string]bool)
 	var words []string

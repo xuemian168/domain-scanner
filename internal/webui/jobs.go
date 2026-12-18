@@ -13,7 +13,7 @@ import (
 
 var errBusy = errors.New("a scan is already running — stop it first")
 
-// 任务状态
+// Job states.
 const (
 	stateIdle     = "idle"
 	stateRunning  = "running"
@@ -23,13 +23,13 @@ const (
 	stateFailed   = "failed"
 )
 
-// Registered 是一个已注册域名及其检测签名
+// Registered is a registered domain and its detection signatures.
 type Registered struct {
 	Domain     string   `json:"domain"`
 	Signatures []string `json:"signatures"`
 }
 
-// job 是一次扫描任务的状态，由 mu 保护
+// job is the state of one scan task, protected by mu.
 type job struct {
 	id         string
 	cfg        scanner.Config
@@ -44,7 +44,7 @@ type job struct {
 	registered []Registered
 }
 
-// jobManager 保证同一时间最多一个运行中的任务
+// jobManager ensures at most one task is running at a time.
 type jobManager struct {
 	checker scanner.Checker
 	mu      sync.Mutex
@@ -137,19 +137,19 @@ func (j *job) record(r scanner.Result) {
 	}
 }
 
-// cursor 记录某个 SSE 连接已发送到的位置
+// cursor records how far an SSE connection has been sent.
 type cursor struct {
 	jobID      string
 	available  int
 	registered int
 }
 
-// event 是推送给前端的增量更新
+// event is an incremental update pushed to the frontend.
 type event struct {
 	JobID      string          `json:"jobId,omitempty"`
 	State      string          `json:"state"`
 	Error      string          `json:"error,omitempty"`
-	Reset      bool            `json:"reset,omitempty"` // true 时前端应清空列表
+	Reset      bool            `json:"reset,omitempty"` // when true the frontend should clear its list
 	Config     *scanner.Config `json:"config,omitempty"`
 	Command    string          `json:"command,omitempty"`
 	Stats      *stats.Snapshot `json:"stats,omitempty"`
@@ -158,7 +158,7 @@ type event struct {
 	Registered []Registered    `json:"registered"`
 }
 
-// update 生成自 cur 以来的增量并推进 cur
+// update builds the increment since cur and advances cur.
 func (m *jobManager) update(cur *cursor) event {
 	j := m.get()
 	if j == nil {

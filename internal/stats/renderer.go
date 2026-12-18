@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// StatusRenderer 状态栏渲染器
+// StatusRenderer renders the status bar.
 type StatusRenderer struct {
 	collector   *Collector
 	stopChan    chan struct{}
@@ -15,7 +15,7 @@ type StatusRenderer struct {
 	lastLineLen int
 }
 
-// NewStatusRenderer 创建状态渲染器
+// NewStatusRenderer creates a StatusRenderer.
 func NewStatusRenderer(collector *Collector) *StatusRenderer {
 	return &StatusRenderer{
 		collector: collector,
@@ -25,27 +25,27 @@ func NewStatusRenderer(collector *Collector) *StatusRenderer {
 	}
 }
 
-// Start 启动状态栏更新
+// Start begins updating the status bar.
 func (r *StatusRenderer) Start() {
 	go r.renderLoop()
 }
 
-// Stop 停止状态栏更新
+// Stop stops updating the status bar.
 func (r *StatusRenderer) Stop() {
 	close(r.stopChan)
 	<-r.doneChan
-	// 清除状态栏
+	// clear the status bar
 	if r.isTTY {
 		r.clearLine()
 	}
 }
 
-// IsTTY 返回是否为终端环境
+// IsTTY reports whether output is a terminal.
 func (r *StatusRenderer) IsTTY() bool {
 	return r.isTTY
 }
 
-// renderLoop 渲染循环
+// renderLoop is the render loop.
 func (r *StatusRenderer) renderLoop() {
 	defer close(r.doneChan)
 
@@ -62,7 +62,7 @@ func (r *StatusRenderer) renderLoop() {
 	}
 }
 
-// render 渲染单次状态栏
+// render renders the status bar once.
 func (r *StatusRenderer) render() {
 	if !r.isTTY {
 		return
@@ -71,7 +71,7 @@ func (r *StatusRenderer) render() {
 	r.renderProgress()
 }
 
-// renderProgress 渲染进度条格式
+// renderProgress renders the progress-bar format.
 func (r *StatusRenderer) renderProgress() {
 	processed := r.collector.GetProcessedCount()
 	available := r.collector.GetAvailableCount()
@@ -82,7 +82,7 @@ func (r *StatusRenderer) renderProgress() {
 	total := r.collector.GetTotalDomains()
 	totalWorkers := r.collector.GetTotalWorkers()
 
-	// 构建进度条
+	// build the progress bar
 	barWidth := 20
 	filled := int(progress / 100 * float64(barWidth))
 	if filled > barWidth {
@@ -90,10 +90,10 @@ func (r *StatusRenderer) renderProgress() {
 	}
 	bar := strings.Repeat("=", filled) + strings.Repeat("-", barWidth-filled)
 
-	// 格式化 ETA
+	// format the ETA
 	etaStr := formatDuration(eta)
 
-	// 构建状态行
+	// build the status line
 	status := fmt.Sprintf(
 		"\r[%s] %.1f%% | Workers: %d/%d | QPS: %.1f | ETA: %s | Found: %d | %d/%d",
 		bar,
@@ -107,20 +107,20 @@ func (r *StatusRenderer) renderProgress() {
 		total,
 	)
 
-	// 清除旧内容并输出新状态
+	// clear the old content and print the new status
 	r.clearLine()
 	fmt.Print(status)
 	r.lastLineLen = len(status)
 }
 
-// clearLine 清除当前行
+// clearLine clears the current line.
 func (r *StatusRenderer) clearLine() {
 	if r.lastLineLen > 0 {
 		fmt.Printf("\r%s\r", strings.Repeat(" ", r.lastLineLen))
 	}
 }
 
-// formatDuration 格式化时间显示
+// formatDuration formats a duration for display.
 func formatDuration(d time.Duration) string {
 	if d <= 0 {
 		return "--:--"
