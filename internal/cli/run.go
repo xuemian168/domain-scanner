@@ -1,0 +1,188 @@
+// Package cli 负责终端交互：扫描输出、性能提示、交互向导。
+package cli
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"domain_scanner/internal/scanner"
+	"domain_scanner/internal/stats"
+)
+
+// RunScan 在终端中执行一次扫描并保存结果文件
+func RunScan(cfg scanner.Config, force bool, in io.Reader) error {
+	scan, err := scanner.New(cfg, scanner.NetworkChecker)
+	if err != nil {
+		return err
+	}
+	cfg = scan.Config()
+	est := scanner.EstimateScan(cfg)
+
+	if est.LargeScan && !force {
+		printLargeScanWarning(cfg, est)
+		if !Confirm(bufio.NewReader(in), "Do you want to continue?", false) {
+			fmt.Println("Scan cancelled by user.")
+			return nil
+		}
+		fmt.Println()
+	}
+
+	printScanHeader(cfg, est)
+
+	ctx, stop := interruptContext()
+	defer stop()
+
+	renderer := stats.NewStatusRenderer(scan.Collector())
+	renderer.Start()
+	isTTY := renderer.IsTTY()
+
+	sum, err := scan.Run(ctx, func(r scanner.Result) { printResult(r, cfg.ShowRegistered, isTTY) })
+	renderer.Stop()
+	if err != nil {
+		return err
+	}
+	if sum.Canceled {
+		fmt.Println("\n\nInterrupted — saving partial results.")
+	}
+	return saveAndSummarize(cfg, sum)
+}
+
+// interruptContext：第一次 Ctrl+C 取消扫描并保存已有结果（需等待进行中的查询结束），
+// 第二次 Ctrl+C 立即退出
+func interruptContext() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, os.Interrupt)
+	go func() {
+		if _, ok := <-sigs; !ok {
+			return
+		}
+		fmt.Print("\r\033[K\nStopping — waiting for in-flight queries, then saving results. Press Ctrl+C again to quit immediately.\n")
+		cancel()
+		if _, ok := <-sigs; ok {
+			fmt.Println("\nAborted without saving.")
+			os.Exit(130)
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sigs)
+		close(sigs)
+		cancel()
+	}
+}
+
+func printScanHeader(cfg scanner.Config, est scanner.Estimate) {
+	if cfg.DictMode() {
+		fmt.Printf("Checking %d dictionary words with suffix %s using %d workers...\n",
+			est.Total, cfg.Suffix, cfg.Workers)
+	} else {
+		fmt.Printf("Checking estimated %d domains with pattern %s and length %d using %d workers...\n",
+			est.Total, cfg.Pattern, cfg.Length, cfg.Workers)
+	}
+	if cfg.Regex != "" {
+		fmt.Printf("Using regex filter: %s\n", cfg.Regex)
+	}
+}
+
+func printResult(r scanner.Result, showRegistered, isTTY bool) {
+	clear := ""
+	if isTTY {
+		clear = "\r\033[K"
+	}
+	switch {
+	case r.Err != nil:
+		// 终端模式下不显示错误，避免干扰状态栏
+		if !isTTY {
+			fmt.Printf("[ERROR] %s: %v\n", r.Domain, r.Err)
+		}
+	case r.Available:
+		fmt.Printf("%s[FOUND] %s is AVAILABLE!\n", clear, r.Domain)
+	case showRegistered && !isTTY:
+		fmt.Printf("[REG] %s [%s]\n", r.Domain, strings.Join(r.Signatures, ", "))
+	}
+}
+
+func saveAndSummarize(cfg scanner.Config, sum scanner.Summary) error {
+	availableFile := cfg.OutputFile("available")
+	if err := writeLines(availableFile, sum.Available); err != nil {
+		return err
+	}
+	registeredFile := cfg.OutputFile("registered")
+	if cfg.ShowRegistered {
+		if err := writeLines(registeredFile, sum.Registered); err != nil {
+			return err
+		}
+	}
+
+	fmt.Printf("\n\nResults saved to:\n")
+	fmt.Printf("- Available domains: %s\n", availableFile)
+	if cfg.ShowRegistered {
+		fmt.Printf("- Registered domains: %s\n", registeredFile)
+	}
+	fmt.Printf("\nSummary:\n")
+	fmt.Printf("- Total domains checked: %d\n", sum.Checked)
+	fmt.Printf("- Available domains: %d\n", len(sum.Available))
+	if cfg.ShowRegistered {
+		fmt.Printf("- Registered domains: %d\n", len(sum.Registered))
+	}
+	if sum.Errors > 0 {
+		fmt.Printf("- Errors: %d\n", sum.Errors)
+	}
+	return nil
+}
+
+func writeLines(path string, lines []string) error {
+	var b strings.Builder
+	for _, l := range lines {
+		b.WriteString(l)
+		b.WriteByte('\n')
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	return nil
+}
+
+func printLargeScanWarning(cfg scanner.Config, est scanner.Estimate) {
+	fmt.Println("\n\033[1;33m⚠️  PERFORMANCE WARNING ⚠️\033[0m")
+	fmt.Println("═══════════════════════════════════════════════════════")
+	fmt.Printf("You are about to scan up to \033[1;31m%d domains\033[0m with the following settings:\n", est.Total)
+	if !cfg.DictMode() {
+		fmt.Printf("• Pattern: %s\n", cfg.Pattern)
+		fmt.Printf("• Length: %d characters\n", cfg.Length)
+	}
+	fmt.Printf("• Workers: %d\n", cfg.Workers)
+	fmt.Printf("• Delay: %d ms between queries\n", cfg.DelayMs)
+	fmt.Println()
+	fmt.Println("📊 \033[1;36mEstimated Impact:\033[0m")
+	fmt.Printf("• Scan time: at least %s\n", HumanDuration(est.Duration))
+	fmt.Printf("• Network requests: %d total\n", est.Total)
+	fmt.Println()
+	fmt.Println("💡 \033[1;32mRecommendations:\033[0m")
+	fmt.Println("• Use regex filter (-r) to narrow down the search")
+	fmt.Println("• Consider shorter domain length (-l)")
+	fmt.Println("• Increase workers (-workers) for faster processing")
+	fmt.Println("• Decrease delay (-delay) if your network can handle it")
+	fmt.Println("• Use -force flag to skip this warning next time")
+	fmt.Println("═══════════════════════════════════════════════════════")
+}
+
+// HumanDuration 将时长格式化为易读字符串
+func HumanDuration(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("~%.1f days", d.Hours()/24)
+	case d >= time.Hour:
+		return fmt.Sprintf("~%.1f hours", d.Hours())
+	case d >= time.Minute:
+		return fmt.Sprintf("~%.0f minutes", d.Minutes())
+	default:
+		return fmt.Sprintf("~%.0f seconds", d.Seconds())
+	}
+}

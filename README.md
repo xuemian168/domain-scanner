@@ -50,9 +50,28 @@ go mod download
 
 ## Usage
 
+### Graphical interface (no commands to remember)
+
+```bash
+domain-scanner ui        # or: go run . ui
+```
+
+A local web page opens in your browser. Choose the suffix, character set and length (or upload a dictionary), see a live preview of what your regex matches and how long the scan will take, then press **Start scan**. Available domains appear as they are found and can be copied or exported. The page also shows the **equivalent command line**, so you can rerun the same scan from a script later.
+
+![Web UI](imgs/web-ui.png)
+
+- Running `domain-scanner` with no arguments in a terminal (for example by double-clicking it on Windows) shows a menu: open the graphical interface, or answer a few questions in the terminal.
+- The interface is in English by default; click **中文** in the top-right corner to switch (your choice is remembered).
+- The server only listens on `127.0.0.1` and every request needs the random token in the printed link, so other machines and other websites cannot use it.
+- Options: `-port 8080` to use a fixed port, `-no-browser` to only print the link.
+
+### Command line
+
 ```bash
 go run main.go [options]
 ```
+
+Press `Ctrl+C` during a scan to stop and save the results found so far (press it again to quit immediately).
 
 ### Options
 
@@ -126,7 +145,7 @@ go run main.go -l 7 -s .li -p D -force
 The tool includes an intelligent performance warning system to protect users from accidentally running extremely large scans:
 
 ### When Warnings Are Triggered
-- Automatically triggered when domain length (`-l`) is greater than 5
+- Automatically triggered when the scan has more than 1,000,000 candidates (e.g. 5+ letters, 5+ alphanumeric characters, 7+ digits, or a very large dictionary)
 - Displays detailed impact analysis before starting the scan
 
 ### Warning Information Provided
@@ -182,10 +201,13 @@ go run main.go -l 6 -s .com -p D -force
 - `DNS_MX`: Domain has mail server records
 - `WHOIS`: Domain is registered according to WHOIS
 - `SSL`: Domain has a valid SSL certificate
+- `RESERVED`: WHOIS reports the domain as reserved or restricted
+- `RESERVED_RULE`: Matched a built-in reserved rule (well-known brand names, technical prefixes, TLD rules); no network query is made
 
 ### Output Files
 - Available domains: `available_domains_[pattern]_[length]_[suffix].txt`
 - Registered domains: `registered_domains_[pattern]_[length]_[suffix].txt`
+- Dictionary mode: `available_domains_dict_[dictionary name]_[suffix].txt` (so different dictionaries no longer overwrite each other)
 
 ## Advanced Regex Features
 
@@ -276,6 +298,12 @@ git push origin feature/your-feature-name
 This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE) file for details. 
 
 ## Recent Updates
+
+### v1.5.0 - 2026-12-18
+- **Graphical Interface**: `domain-scanner ui` opens a local web page — no commands to remember (#15)
+- **Interactive Menu & Wizard**: Running with no arguments in a terminal offers the web UI or a step-by-step wizard
+- **Graceful Stop**: `Ctrl+C` saves the results found so far
+- **Faster Checks**: Each domain is now checked once instead of twice
 
 ### v1.3.4 - 2025-09-02
 - **Dictionary Input**: New `-dict` parameter for word-based domain generation from text files
