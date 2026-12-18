@@ -26,6 +26,7 @@ const (
 	// rdapPerServer limits concurrent requests to one registry; several
 	// registries answer 503 when a client sends too many at once.
 	rdapPerServer = 4
+	rdapMaxBody   = 256 << 10
 )
 
 // rdapFallbackServers lists registries that run RDAP but are missing from the
@@ -126,13 +127,14 @@ func pickHTTPS(urls []string) string {
 	return base
 }
 
-// rdapLookup asks the domain's registry whether it is registered. Rate limits
-// and server errors are retried with backoff; anything else inconclusive
-// returns rdapUnknown so the caller can fall back to DNS/WHOIS.
-func rdapLookup(domain string) rdapStatus {
+// rdapLookup asks the domain's registry whether it is registered and, if so,
+// what it publishes about the domain's expiry. Rate limits and server errors
+// are retried with backoff; anything else inconclusive returns rdapUnknown so
+// the caller can fall back to DNS/WHOIS.
+func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 	base, ok := rdapServerFor(domain)
 	if !ok {
-		return rdapUnknown
+		return rdapUnknown, Lifecycle{}
 	}
 	release := acquireSlot(base)
 	defer release()
@@ -140,7 +142,7 @@ func rdapLookup(domain string) rdapStatus {
 	for attempt := 1; attempt <= rdapMaxAttempts; attempt++ {
 		req, err := http.NewRequest(http.MethodGet, base+"domain/"+domain, nil)
 		if err != nil {
-			return rdapUnknown
+			return rdapUnknown, Lifecycle{}
 		}
 		req.Header.Set("Accept", "application/rdap+json")
 		req.Header.Set("User-Agent", rdapUserAgent)
@@ -152,23 +154,28 @@ func rdapLookup(domain string) rdapStatus {
 			}
 			continue
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		var body rdapDomain
+		if resp.StatusCode == http.StatusOK {
+			// A body that does not decode still means "registered".
+			_ = json.NewDecoder(io.LimitReader(resp.Body, rdapMaxBody)).Decode(&body)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, rdapMaxBody))
 		resp.Body.Close()
 
 		switch {
 		case resp.StatusCode == http.StatusOK:
-			return rdapRegistered
+			return rdapRegistered, body.lifecycle()
 		case resp.StatusCode == http.StatusNotFound:
-			return rdapFree
+			return rdapFree, Lifecycle{}
 		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 			if attempt < rdapMaxAttempts {
 				sleep(retryAfter(resp.Header.Get("Retry-After"), attempt))
 			}
 		default:
-			return rdapUnknown
+			return rdapUnknown, Lifecycle{}
 		}
 	}
-	return rdapUnknown
+	return rdapUnknown, Lifecycle{}
 }
 
 // retryAfter returns how long to wait before the next attempt: the

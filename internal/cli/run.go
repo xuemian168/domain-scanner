@@ -44,7 +44,8 @@ func RunScan(cfg scanner.Config, force bool, in io.Reader, checker scanner.Check
 	renderer.Start()
 	isTTY := renderer.IsTTY()
 
-	sum, err := scan.Run(ctx, func(r scanner.Result) { printResult(r, cfg.ShowRegistered, isTTY) })
+	now := time.Now()
+	sum, err := scan.Run(ctx, func(r scanner.Result) { printResult(r, cfg, now, isTTY) })
 	renderer.Stop()
 	if err != nil {
 		return err
@@ -92,7 +93,7 @@ func printScanHeader(cfg scanner.Config, est scanner.Estimate) {
 	}
 }
 
-func printResult(r scanner.Result, showRegistered, isTTY bool) {
+func printResult(r scanner.Result, cfg scanner.Config, now time.Time, isTTY bool) {
 	clear := ""
 	if isTTY {
 		clear = "\r\033[K"
@@ -105,7 +106,9 @@ func printResult(r scanner.Result, showRegistered, isTTY bool) {
 		}
 	case r.Available:
 		fmt.Printf("%s[FOUND] %s is AVAILABLE!\n", clear, r.Domain)
-	case showRegistered && !isTTY:
+	case cfg.IsExpiring(r, now):
+		fmt.Printf("%s[EXPIRING] %s\n", clear, strings.ReplaceAll(scanner.ExpiringLine(r), "\t", "  "))
+	case cfg.ShowRegistered && !isTTY:
 		fmt.Printf("[REG] %s [%s]\n", r.Domain, strings.Join(r.Signatures, ", "))
 	}
 }
@@ -122,16 +125,33 @@ func saveAndSummarize(cfg scanner.Config, sum scanner.Summary) error {
 		}
 	}
 
+	expiringFile := cfg.OutputFile("expiring")
+	if cfg.ExpiringDays > 0 {
+		lines := make([]string, 0, len(sum.Expiring))
+		for _, r := range scanner.SortExpiring(sum.Expiring) {
+			lines = append(lines, scanner.ExpiringLine(r))
+		}
+		if err := writeLines(expiringFile, lines); err != nil {
+			return err
+		}
+	}
+
 	fmt.Printf("\n\nResults saved to:\n")
 	fmt.Printf("- Available domains: %s\n", availableFile)
 	if cfg.ShowRegistered {
 		fmt.Printf("- Registered domains: %s\n", registeredFile)
+	}
+	if cfg.ExpiringDays > 0 {
+		fmt.Printf("- Expiring domains: %s (domain, expiry date, deletion stage)\n", expiringFile)
 	}
 	fmt.Printf("\nSummary:\n")
 	fmt.Printf("- Total domains checked: %d\n", sum.Checked)
 	fmt.Printf("- Available domains: %d\n", len(sum.Available))
 	if cfg.ShowRegistered {
 		fmt.Printf("- Registered domains: %d\n", len(sum.Registered))
+	}
+	if cfg.ExpiringDays > 0 {
+		fmt.Printf("- Expiring within %d days or being deleted: %d\n", cfg.ExpiringDays, len(sum.Expiring))
 	}
 	if sum.Errors > 0 {
 		fmt.Printf("- Errors: %d\n", sum.Errors)

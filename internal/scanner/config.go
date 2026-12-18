@@ -18,8 +18,9 @@ const (
 	DefaultWorkers = 10
 	DefaultDelayMs = 1000
 
-	MaxWorkers = 200
-	MaxLength  = 63 // upper limit of a DNS label
+	MaxWorkers      = 200
+	MaxExpiringDays = 3650
+	MaxLength       = 63 // upper limit of a DNS label
 
 	// LargeScanThreshold is the candidate count above which a performance warning is shown.
 	LargeScanThreshold = 1_000_000
@@ -38,6 +39,9 @@ type Config struct {
 	Workers        int      `json:"workers"`
 	DelayMs        int      `json:"delayMs"`
 	ShowRegistered bool     `json:"showRegistered"`
+	// ExpiringDays, when above zero, lists registered domains that expire
+	// within this many days or are already being deleted (see IsExpiring).
+	ExpiringDays int `json:"expiringDays"`
 }
 
 // DefaultConfig returns a configuration matching the CLI defaults.
@@ -85,6 +89,9 @@ func (c Config) Validate() error {
 	}
 	if c.DelayMs < 0 {
 		return fmt.Errorf("delay must not be negative")
+	}
+	if c.ExpiringDays < 0 || c.ExpiringDays > MaxExpiringDays {
+		return fmt.Errorf("expiring days must be between 0 and %d", MaxExpiringDays)
 	}
 	if c.DictMode() {
 		if len(c.Words) == 0 {
@@ -170,6 +177,9 @@ func (c Config) Command() string {
 	if c.ShowRegistered {
 		parts = append(parts, "-show-registered")
 	}
+	if c.ExpiringDays > 0 {
+		parts = append(parts, "-expiring", fmt.Sprint(c.ExpiringDays))
+	}
 	return strings.Join(parts, " ")
 }
 
@@ -188,7 +198,7 @@ func shellQuote(s string) string {
 
 var unsafeFileChars = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
-// OutputFile returns the result file name; kind is "available" or "registered".
+// OutputFile returns the result file name; kind is "available", "registered" or "expiring".
 func (c Config) OutputFile(kind string) string {
 	tld := strings.TrimPrefix(c.Suffix, ".")
 	if c.DictMode() {

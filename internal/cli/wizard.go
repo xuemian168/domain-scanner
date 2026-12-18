@@ -71,7 +71,7 @@ func Wizard(r *bufio.Reader) (cfg scanner.Config, ok bool, err error) {
 		return cfg, false, err
 	}
 
-	if Confirm(r, "Change advanced settings (workers / delay / registered list)?", false) {
+	if Confirm(r, "Change advanced settings (workers / delay / registered / expiring lists)?", false) {
 		if cfg.Workers, err = p.Int("Workers", cfg.Workers, 1, scanner.MaxWorkers); err != nil {
 			return cfg, false, err
 		}
@@ -79,6 +79,9 @@ func Wizard(r *bufio.Reader) (cfg scanner.Config, ok bool, err error) {
 			return cfg, false, err
 		}
 		cfg.ShowRegistered = Confirm(r, "Also save registered domains?", false)
+		if cfg.ExpiringDays, err = p.Int("List registered domains expiring within N days (0 = off)", 0, 0, scanner.MaxExpiringDays); err != nil {
+			return cfg, false, err
+		}
 	}
 
 	cfg = cfg.Normalized()

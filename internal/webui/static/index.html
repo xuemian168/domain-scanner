@@ -91,6 +91,11 @@
           <input id="show-registered" name="showRegistered" type="checkbox">
           <span data-i18n="showRegistered">Also keep registered domains</span>
         </label>
+        <div class="field">
+          <label for="expiring-days" data-i18n="expiringLabel">List registered domains expiring within (days, 0 = off)</label>
+          <input id="expiring-days" name="expiringDays" type="number" min="0" max="3650" step="1" inputmode="numeric">
+          <p class="hint" data-i18n="expiringHint">Domains already being deleted are listed too. Needs the registry's RDAP data: .de, .ch and .li publish no expiry date.</p>
+        </div>
       </details>
 
       <div class="estimate" id="estimate" aria-live="polite">
@@ -141,6 +146,9 @@
       </button>
       <button type="button" role="tab" class="tab" data-tab="registered" aria-selected="false">
         <span data-i18n="tabRegistered">Registered</span> <span class="count" id="count-registered">0</span>
+      </button>
+      <button type="button" role="tab" class="tab" data-tab="expiring" aria-selected="false">
+        <span data-i18n="tabExpiring">Expiring</span> <span class="count" id="count-expiring">0</span>
       </button>
       <div class="tab-tools">
         <input type="search" id="filter" class="small-input" data-i18n-placeholder="filter" placeholder="Filter">

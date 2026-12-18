@@ -23,6 +23,7 @@
 - **批量查单词**：品牌备选名、字典单词、关键词（`-dict words.txt -s .com`）
 - **按规律筛选**：叠字域名如 `aaa.li`、以 `ab` 开头、字母数字组合（`-r "^(.)\\1{2}$"`）
 - **数字域名**：所有可注册的 4 位数字 `.cz`、`.cx` 域名（`-l 4 -p d -s .cz`）
+- **快到期域名**：N 天内到期或已进入删除流程的已注册域名（`-dict words.txt -s .com -expiring 30`）
 - **减少误报**：只有注册局（通过 RDAP，或作为后备的 WHOIS）答复未注册时才报告为可注册；没有注册局应答时记为错误，不报告为可注册
 
 ## 快速开始
@@ -127,6 +128,7 @@ go run main.go [选项]
 - `-delay int`: 查询间隔（毫秒）（默认：1000）
 - `-workers int`: 并发工作线程数（默认：10）
 - `-show-registered`: 在输出中显示已注册的域名（默认：false）
+- `-expiring int`: 同时列出 N 天内到期、或已进入删除流程（过期宽限期、赎回期、待删除）的已注册域名。数据来自注册局的 RDAP，`.de`、`.ch`、`.li` 不公开到期日（默认：0，关闭）
 - `-force`: 跳过大型域名集的性能警告（默认：false）
 - `-h`: 显示帮助信息
 - `-r string`: 域名前缀正则表达式过滤器
@@ -153,6 +155,12 @@ go run main.go -l 3 -s .li -p D -show-registered
 ```bash
 go run main.go -l 3 -s .li -p D -r "^[a-z]{2}[0-9]$"
 ```
+
+5. 列出字典里 30 天内到期或正在删除的 `.com` 域名：
+```bash
+go run main.go -dict words.txt -s .com -expiring 30
+```
+本工具只负责找出这些域名。`.com` 等热门后缀在释放瞬间通常被专业抢注商拿走，想要某个域名请在注册商处预订（backorder）。
 
 5. 查找以特定字母开头的域名：
 ```bash
@@ -241,6 +249,7 @@ go run main.go -l 6 -s .com -p D -force
 ### 输出文件
 - 可用域名：`available_domains_[模式]_[长度]_[后缀].txt`
 - 已注册域名：`registered_domains_[模式]_[长度]_[后缀].txt`
+- 快到期域名（使用 `-expiring` 时）：`expiring_domains_[模式]_[长度]_[后缀].txt`，每行为 `域名<TAB>到期日<TAB>删除阶段`（未公开时为 `-`），最接近释放的排在前面
 - 字典模式：`available_domains_dict_[字典文件名]_[后缀].txt`（不同字典的结果不再互相覆盖）
 
 ## 准确度
@@ -322,6 +331,9 @@ git push origin feature/your-feature-name
 本项目采用 AGPL-3.0 许可证 - 详情请参阅 [LICENSE](LICENSE) 文件。
 
 ## 最近更新
+
+### 未发布
+- **快到期域名**：`-expiring N`（图形界面里的「快到期」标签页）列出 N 天内到期或已进入删除流程的已注册域名，直接读取注册局的 RDAP 答复，不增加查询次数
 
 ### v1.6.0
 - **优先问注册局**：先通过 RDAP 查询。端到端测试中找出了 84 个可注册名字中的 84 个（v1.5.1：87 个中 56 个），58 个已注册名字没有一个被报成可注册；耗时中位数 0.3 秒（v1.5.1：51 秒）。样本量和局限见 [docs/BENCHMARK.md](docs/BENCHMARK.md)

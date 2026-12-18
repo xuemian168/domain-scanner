@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xuemian168/domain-scanner/internal/domain"
 	"github.com/xuemian168/domain-scanner/internal/scanner"
 )
 
@@ -103,13 +104,13 @@ func TestConfirm(t *testing.T) {
 func TestWizardPatternMode(t *testing.T) {
 	silence(t)
 	// mode=1, suffix=.cx, charset=2 (digits), length=4, regex=^1, advanced=y,
-	// workers=5, delay=0, registered=y, start=Enter
-	in := "1\ncx\n2\n4\n^1\ny\n5\n0\ny\n\n"
+	// workers=5, delay=0, registered=y, expiring=30, start=Enter
+	in := "1\ncx\n2\n4\n^1\ny\n5\n0\ny\n30\n\n"
 	cfg, ok, err := Wizard(reader(in))
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
-	want := `domain-scanner -l 4 -p d -s .cx -r "^1" -workers 5 -delay 0 -show-registered`
+	want := `domain-scanner -l 4 -p d -s .cx -r "^1" -workers 5 -delay 0 -show-registered -expiring 30`
 	if got := cfg.Command(); got != want {
 		t.Fatalf("command\n got %s\nwant %s", got, want)
 	}
@@ -199,10 +200,47 @@ func TestRunScanDictAndInvalid(t *testing.T) {
 
 func TestPrintResult(t *testing.T) {
 	silence(t)
+	cfg := scanner.Config{ShowRegistered: true, ExpiringDays: 30}
+	now := time.Now()
+	soon := domain.Lifecycle{Expires: now.Add(time.Hour)}
 	for _, tty := range []bool{true, false} {
-		printResult(scanner.Result{Domain: "a.li", Available: true}, true, tty)
-		printResult(scanner.Result{Domain: "b.li", Signatures: []string{"WHOIS"}}, true, tty)
-		printResult(scanner.Result{Domain: "e.li", Err: errors.New("x")}, true, tty)
+		printResult(scanner.Result{Domain: "a.li", Available: true}, cfg, now, tty)
+		printResult(scanner.Result{Domain: "b.li", Signatures: []string{"WHOIS"}}, cfg, now, tty)
+		printResult(scanner.Result{Domain: "s.li", Signatures: []string{"RDAP"}, Lifecycle: soon}, cfg, now, tty)
+		printResult(scanner.Result{Domain: "e.li", Err: errors.New("x")}, cfg, now, tty)
+	}
+}
+
+// expiringChecker: "p..." is pending delete, "s..." expires tomorrow, the rest
+// are registered far in the future.
+type expiringChecker struct{}
+
+func (expiringChecker) Check(d string) (bool, []string, error) {
+	a, s, _, err := expiringChecker{}.CheckLifecycle(d)
+	return a, s, err
+}
+
+func (expiringChecker) CheckLifecycle(d string) (bool, []string, domain.Lifecycle, error) {
+	switch d[0] {
+	case 'p':
+		return false, []string{"RDAP"}, domain.Lifecycle{Status: []string{"pending delete"}}, nil
+	case 's':
+		return false, []string{"RDAP"}, domain.Lifecycle{Expires: time.Date(2000, 1, 2, 0, 0, 0, 0, time.UTC)}, nil
+	}
+	return false, []string{"RDAP"}, domain.Lifecycle{Expires: time.Now().AddDate(5, 0, 0)}, nil
+}
+
+func TestRunScanWritesExpiringFile(t *testing.T) {
+	silence(t)
+	dir := chdir(t)
+	cfg := scanner.Config{Words: []string{"soon", "far", "pend"}, DictName: "w.txt", Suffix: ".com", Workers: 2, ExpiringDays: 30}
+	if err := RunScan(cfg, false, strings.NewReader(""), expiringChecker{}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "expiring_domains_dict_w_com.txt"))
+	want := "pend.com\t-\tpending delete\nsoon.com\t2000-01-02\t-\n"
+	if err != nil || string(b) != want {
+		t.Fatalf("expiring file = %q %v", b, err)
 	}
 }
 

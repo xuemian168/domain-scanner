@@ -350,17 +350,32 @@ func CheckDomainSignatures(domain string) ([]string, error) {
 // RDAP (registered according to the registry), or the fallback signals
 // DNS_NS, DNS_A, DNS_MX, WHOIS, RESERVED and SSL.
 func Check(domain string) (bool, []string, error) {
+	available, signatures, _, err := CheckLifecycle(domain)
+	return available, signatures, err
+}
+
+// CheckLifecycle is Check that also returns what the registry publishes over
+// RDAP about a registered domain's expiry. The Lifecycle is zero when the
+// domain is available, the registry was not asked over RDAP, or it publishes
+// nothing.
+func CheckLifecycle(domain string) (bool, []string, Lifecycle, error) {
 	if reserved.IsReservedDomain(domain) {
-		return false, []string{"RESERVED_RULE"}, nil
+		return false, []string{"RESERVED_RULE"}, Lifecycle{}, nil
 	}
 
-	switch rdapLookup(domain) {
+	switch status, life := rdapLookup(domain); status {
 	case rdapRegistered:
-		return false, []string{"RDAP"}, nil
+		return false, []string{"RDAP"}, life, nil
 	case rdapFree:
-		return true, nil, nil
+		return true, nil, Lifecycle{}, nil
 	}
 
+	available, signatures, err := checkFallback(domain)
+	return available, signatures, Lifecycle{}, err
+}
+
+// checkFallback decides from DNS, WHOIS and SSL when RDAP gave no answer.
+func checkFallback(domain string) (bool, []string, error) {
 	signatures, err := CheckDomainSignatures(domain)
 	if err != nil {
 		return false, signatures, err

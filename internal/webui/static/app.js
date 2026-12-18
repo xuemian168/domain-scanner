@@ -11,6 +11,10 @@
       regexLabel: "正则过滤", optional: "（可选，只匹配后缀前的部分）", advanced: "高级设置",
       workersLabel: "并发数", workersHint: "并发越高越快，但更容易被注册局限流。",
       delayLabel: "每次查询后的等待（毫秒）", showRegistered: "同时记录已注册的域名",
+      expiringLabel: "列出 N 天内到期的已注册域名（0 = 关闭）",
+      expiringHint: "已进入删除流程的域名也会列出。依赖注册局的 RDAP 数据：.de、.ch、.li 不公开到期日。",
+      tabExpiring: "快到期", emptyExpiringOff: "在「高级设置」里填写天数后，这里会列出快到期或正在删除的域名。",
+      stage_auto_renew_period: "已过期·宽限期", stage_redemption_period: "赎回期", stage_pending_delete: "待删除",
       estCandidates: "候选数量", estTime: "预计耗时",
       estWarn: "规模较大，扫描可能持续很久。建议缩短长度或加上正则过滤。",
       cmdLabel: "等价命令行", copy: "复制", start: "开始扫描", stop: "停止扫描", stopping: "正在停止…",
@@ -37,6 +41,10 @@
       regexLabel: "Regex filter", optional: "(optional, matches the part before the suffix)", advanced: "Advanced",
       workersLabel: "Workers", workersHint: "More workers are faster but more likely to be rate-limited by registries.",
       delayLabel: "Wait after each query (ms)", showRegistered: "Also keep registered domains",
+      expiringLabel: "List registered domains expiring within (days, 0 = off)",
+      expiringHint: "Domains already being deleted are listed too. Needs the registry's RDAP data: .de, .ch and .li publish no expiry date.",
+      tabExpiring: "Expiring", emptyExpiringOff: "Set a number of days under “Advanced” to list domains that expire soon or are being deleted.",
+      stage_auto_renew_period: "Expired · grace", stage_redemption_period: "Redemption", stage_pending_delete: "Pending delete",
       estCandidates: "Candidates", estTime: "Estimated time",
       estWarn: "This is a large scan and may take a very long time. Try a shorter length or a regex filter.",
       cmdLabel: "Equivalent command", copy: "Copy", start: "Start scan", stop: "Stop scan", stopping: "Stopping…",
@@ -70,6 +78,7 @@
   const el = {
     suffix: $("suffix"), length: $("length"), regex: $("regex"), workers: $("workers"),
     workersOut: $("workers-out"), delay: $("delay"), showRegistered: $("show-registered"),
+    expiringDays: $("expiring-days"),
     dictFile: $("dict-file"), dictStatus: $("dict-status"), dropzone: $("dropzone"),
     estTotal: $("est-total"), estTime: $("est-time"), estPreview: $("est-preview"),
     estWarn: $("est-warn"), estError: $("est-error"), command: $("command"), start: $("start"),
@@ -83,7 +92,8 @@
     tab: "available",
     available: [],
     registered: [],
-    job: { state: "idle", showRegistered: false },
+    expiring: [],
+    job: { state: "idle", showRegistered: false, expiringDays: 0 },
     lastEstimate: null,
   };
 
@@ -149,6 +159,7 @@
       workers: Number(el.workers.value),
       delayMs: Number(el.delay.value),
       showRegistered: el.showRegistered.checked,
+      expiringDays: Number(el.expiringDays.value) || 0,
     };
   }
   function requestBody() {
@@ -162,6 +173,7 @@
     el.workers.value = c.workers;
     el.delay.value = c.delayMs;
     el.showRegistered.checked = !!c.showRegistered;
+    el.expiringDays.value = c.expiringDays || 0;
     form.elements.pattern.value = c.pattern;
     form.elements.mode.value = isDict ? "dict" : "pattern";
   }
@@ -273,10 +285,13 @@
     name.className = "domain";
     name.textContent = item.domain;
     li.appendChild(name);
-    if (item.signatures && item.signatures.length) {
+    // expiring items show their deletion stage and expiry date as badges
+    const badges = item.signatures ||
+      [item.stage && t("stage_" + item.stage.replaceAll(" ", "_")), item.expires].filter(Boolean);
+    if (badges.length) {
       const sigs = document.createElement("span");
       sigs.className = "sigs";
-      for (const s of item.signatures) {
+      for (const s of badges) {
         const b = document.createElement("span");
         b.className = "sig";
         b.textContent = s;
@@ -292,7 +307,8 @@
     li.appendChild(btn);
     return li;
   }
-  const currentItems = () => (state.tab === "available" ? state.available : state.registered);
+  const currentItems = () => state[state.tab];
+
   const matchesFilter = (item) => !el.filter.value || item.domain.includes(el.filter.value.trim().toLowerCase());
   function renderList() {
     const items = currentItems().filter(matchesFilter);
@@ -316,6 +332,7 @@
     if (has) return;
     let key = "emptyIdle";
     if (state.tab === "registered" && state.job.state !== "idle" && !state.job.showRegistered) key = "emptyRegisteredOff";
+    else if (state.tab === "expiring" && state.job.state !== "idle" && !state.job.expiringDays) key = "emptyExpiringOff";
     else if (state.job.state === "running") key = "emptyRunning";
     else if (state.job.state !== "idle") key = "emptyNone";
     el.empty.textContent = t(key);
@@ -339,6 +356,7 @@
   function renderCounts() {
     $("count-available").textContent = fmtInt(state.available.length);
     $("count-registered").textContent = fmtInt(state.registered.length);
+    $("count-expiring").textContent = fmtInt(state.expiring.length);
   }
 
   function onEvent(ev) {
@@ -346,7 +364,9 @@
     if (ev.reset) {
       state.available = [];
       state.registered = [];
+      state.expiring = [];
       state.job.showRegistered = !!ev.config?.showRegistered;
+      state.job.expiringDays = ev.config?.expiringDays || 0;
       el.runningCmd.textContent = ev.command ? "$ " + ev.command : "";
       el.runningCmd.classList.toggle("hidden", !ev.command);
       el.list.replaceChildren();
@@ -357,6 +377,8 @@
     state.registered.push(...(ev.registered || []));
     appendItems("available", avail);
     appendItems("registered", ev.registered || []);
+    state.expiring.push(...(ev.expiring || []));
+    appendItems("expiring", ev.expiring || []);
 
     el.badge.dataset.state = ev.state;
     el.badge.textContent = t("state_" + ev.state);
@@ -458,7 +480,7 @@
   // ---------- boot ----------
   async function boot() {
     if (!token) { banner(t("tokenMissing")); }
-    let defaults = { length: 3, suffix: ".li", pattern: "D", regex: "", workers: 10, delayMs: 1000, showRegistered: false };
+    let defaults = { length: 3, suffix: ".li", pattern: "D", regex: "", workers: 10, delayMs: 1000, showRegistered: false, expiringDays: 0 };
     try {
       const meta = await api("/api/meta");
       $("version").textContent = /^v?\d/.test(meta.version) ? "v" + meta.version.replace(/^v/, "") : meta.version;

@@ -29,6 +29,21 @@ type Registered struct {
 	Signatures []string `json:"signatures"`
 }
 
+// Expiring is a registered domain that expires soon or is being deleted.
+type Expiring struct {
+	Domain  string `json:"domain"`
+	Expires string `json:"expires,omitempty"` // YYYY-MM-DD, empty when not published
+	Stage   string `json:"stage,omitempty"`   // RDAP deletion stage, empty when none
+}
+
+func newExpiring(r scanner.Result) Expiring {
+	e := Expiring{Domain: r.Domain, Stage: r.Lifecycle.Stage()}
+	if !r.Lifecycle.Expires.IsZero() {
+		e.Expires = r.Lifecycle.Expires.Format("2006-01-02")
+	}
+	return e
+}
+
 // job is the state of one scan task, protected by mu.
 type job struct {
 	id         string
@@ -42,6 +57,7 @@ type job struct {
 	errors     int64
 	available  []string
 	registered []Registered
+	expiring   []scanner.Result
 }
 
 // jobManager ensures at most one task is running at a time.
@@ -135,6 +151,9 @@ func (j *job) record(r scanner.Result) {
 	case j.cfg.ShowRegistered:
 		j.registered = append(j.registered, Registered{Domain: r.Domain, Signatures: r.Signatures})
 	}
+	if j.cfg.IsExpiring(r, j.startedAt) {
+		j.expiring = append(j.expiring, r)
+	}
 }
 
 // cursor records how far an SSE connection has been sent.
@@ -142,6 +161,7 @@ type cursor struct {
 	jobID      string
 	available  int
 	registered int
+	expiring   int
 }
 
 // event is an incremental update pushed to the frontend.
@@ -156,6 +176,7 @@ type event struct {
 	Errors     int64           `json:"errors"`
 	Available  []string        `json:"available"`
 	Registered []Registered    `json:"registered"`
+	Expiring   []Expiring      `json:"expiring"`
 }
 
 // update builds the increment since cur and advances cur.
@@ -180,7 +201,11 @@ func (m *jobManager) update(cur *cursor) event {
 	ev.State, ev.Error, ev.Errors = j.state, j.errMsg, j.errors
 	ev.Available = append([]string{}, j.available[cur.available:]...)
 	ev.Registered = append([]Registered{}, j.registered[cur.registered:]...)
-	cur.available, cur.registered = len(j.available), len(j.registered)
+	ev.Expiring = make([]Expiring, 0, len(j.expiring)-cur.expiring)
+	for _, r := range j.expiring[cur.expiring:] {
+		ev.Expiring = append(ev.Expiring, newExpiring(r))
+	}
+	cur.available, cur.registered, cur.expiring = len(j.available), len(j.registered), len(j.expiring)
 	return ev
 }
 
@@ -191,8 +216,15 @@ func (m *jobManager) export(kind string) (string, []string, bool) {
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
-	if kind == "available" {
+	switch kind {
+	case "available":
 		return j.cfg.OutputFile(kind), append([]string{}, j.available...), true
+	case "expiring":
+		lines := make([]string, 0, len(j.expiring))
+		for _, r := range scanner.SortExpiring(j.expiring) {
+			lines = append(lines, scanner.ExpiringLine(r))
+		}
+		return j.cfg.OutputFile(kind), lines, true
 	}
 	lines := make([]string, len(j.registered))
 	for i, r := range j.registered {

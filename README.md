@@ -23,6 +23,7 @@ Prefer not to install anything? Try the hosted version at **[zli.li](https://zli
 - **Bulk check a word list**: brand ideas, dictionary words or keywords (`-dict words.txt -s .com`)
 - **Pattern hunting**: repeated letters like `aaa.li`, names starting with `ab`, letter-digit mixes (`-r "^(.)\\1{2}$"`)
 - **Numeric domains**: every available 4-digit `.cz` or `.cx` domain (`-l 4 -p d -s .cz`)
+- **Expiring domains**: registered names that expire within N days or are already being deleted (`-dict words.txt -s .com -expiring 30`)
 - **Reduce false positives**: a domain is reported available only when the registry (over RDAP, or WHOIS as a fallback) says it is free; if no registry answers, the result is an error, not "available"
 
 ## Quick Start
@@ -133,6 +134,7 @@ Press `Ctrl+C` during a scan to stop and save the results found so far (press it
 - `-delay int`: Delay between queries in milliseconds (default: 1000)
 - `-workers int`: Number of concurrent workers (default: 10)
 - `-show-registered`: Show registered domains in output (default: false)
+- `-expiring int`: Also list registered domains that expire within this many days or are already in a deletion stage (auto-renew grace, redemption, pending delete). Uses the registry's RDAP data; `.de`, `.ch` and `.li` publish no expiry date (default: 0, off)
 - `-force`: Skip performance warnings for large domain sets (default: false)
 - `-h`: Show help information
 
@@ -157,6 +159,12 @@ go run main.go -l 3 -s .li -p D -show-registered
 ```bash
 go run main.go -l 3 -s .li -p D -r "^[a-z]{2}[0-9]$"
 ```
+
+5. List word-list `.com` names that expire within 30 days or are being deleted:
+```bash
+go run main.go -dict words.txt -s .com -expiring 30
+```
+The tool only finds them. Popular names such as `.com` are usually taken at the moment of release by drop-catching services, so place a backorder with your registrar if you want one.
 
 5. Find domains starting with specific letters:
 ```bash
@@ -255,6 +263,7 @@ go run main.go -l 6 -s .com -p D -force
 ### Output Files
 - Available domains: `available_domains_[pattern]_[length]_[suffix].txt`
 - Registered domains: `registered_domains_[pattern]_[length]_[suffix].txt`
+- Expiring domains (with `-expiring`): `expiring_domains_[pattern]_[length]_[suffix].txt`, one per line as `domain<TAB>expiry date<TAB>deletion stage` (`-` when not published), names closest to release first
 - Dictionary mode: `available_domains_dict_[dictionary name]_[suffix].txt` (so different dictionaries no longer overwrite each other)
 
 ## Advanced Regex Features
@@ -381,6 +390,9 @@ git push origin feature/your-feature-name
 This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE) file for details. 
 
 ## Recent Updates
+
+### Unreleased
+- **Expiring domains**: `-expiring N` (and an "Expiring" tab in the graphical interface) lists registered names that expire within N days or are already being deleted, read from the registry's RDAP answer at no extra query cost
 
 ### v1.6.0
 - **Registry first**: Asks the registry over RDAP first. In the end-to-end test it found 84 of 84 free names (v1.5.1: 56 of 87) and reported none of 58 registered names as available; the median check took 0.3 s (v1.5.1: 51 s). See [docs/BENCHMARK.md](docs/BENCHMARK.md) for sample sizes and limits

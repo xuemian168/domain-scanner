@@ -271,8 +271,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("type")
-	if kind != "available" && kind != "registered" {
-		writeError(w, http.StatusBadRequest, "type must be available or registered")
+	if kind != "available" && kind != "registered" && kind != "expiring" {
+		writeError(w, http.StatusBadRequest, "type must be available, registered or expiring")
 		return
 	}
 	name, lines, ok := s.jobs.export(kind)
