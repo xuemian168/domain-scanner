@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"domain_scanner/internal/scanner"
-	"domain_scanner/internal/stats"
+	"github.com/xuemian168/domain-scanner/internal/scanner"
+	"github.com/xuemian168/domain-scanner/internal/stats"
 )
 
 // RunScan 在终端中执行一次扫描并保存结果文件

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"domain_scanner/internal/generator"
+	"github.com/xuemian168/domain-scanner/internal/generator"
 )
 
 // 默认值与界限

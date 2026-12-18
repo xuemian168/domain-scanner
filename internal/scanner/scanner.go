@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"domain_scanner/internal/domain"
-	"domain_scanner/internal/generator"
-	"domain_scanner/internal/stats"
+	"github.com/xuemian168/domain-scanner/internal/domain"
+	"github.com/xuemian168/domain-scanner/internal/generator"
+	"github.com/xuemian168/domain-scanner/internal/stats"
 )
 
 // Checker 检查单个域名

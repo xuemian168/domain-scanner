@@ -1,4 +1,4 @@
-module domain_scanner
+module github.com/xuemian168/domain-scanner
 
 go 1.22
 

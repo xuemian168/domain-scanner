@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-18
+
+### Added
+- Install with `go install github.com/xuemian168/domain-scanner@latest`; the package is now listed on pkg.go.dev
+- README: download table for every platform, quick start, use cases, release / Go reference / Go Report Card badges
+
+### Changed
+- Go module path is now `github.com/xuemian168/domain-scanner` (was `domain_scanner`)
+- CI runs `go test -race` and a snapshot build on pull requests; real releases only run for tags
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

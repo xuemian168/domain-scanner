@@ -9,10 +9,10 @@ import (
 	"os/signal"
 	"path/filepath"
 
-	"domain_scanner/internal/cli"
-	"domain_scanner/internal/generator"
-	"domain_scanner/internal/scanner"
-	"domain_scanner/internal/webui"
+	"github.com/xuemian168/domain-scanner/internal/cli"
+	"github.com/xuemian168/domain-scanner/internal/generator"
+	"github.com/xuemian168/domain-scanner/internal/scanner"
+	"github.com/xuemian168/domain-scanner/internal/webui"
 
 	"golang.org/x/term"
 )
