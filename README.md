@@ -391,8 +391,9 @@ This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE)
 
 ## Recent Updates
 
-### Unreleased
+### v1.7.0 - 2026-12-19
 - **Expiring domains**: `-expiring N` (and an "Expiring" tab in the graphical interface) lists registered names that expire within N days or are already being deleted, read from the registry's RDAP answer at no extra query cost
+- **Dependencies**: `golang.org/x/net` upgraded to v0.55.0 (fixes three advisories); building from source or with `go install` now needs Go 1.25+
 
 ### v1.6.0
 - **Registry first**: Asks the registry over RDAP first. In the end-to-end test it found 84 of 84 free names (v1.5.1: 56 of 87) and reported none of 58 registered names as available; the median check took 0.3 s (v1.5.1: 51 s). See [docs/BENCHMARK.md](docs/BENCHMARK.md) for sample sizes and limits
