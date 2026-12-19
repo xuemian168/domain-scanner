@@ -333,7 +333,7 @@ go test -tags e2e -run TestAccuracy -v -timeout 60m ./internal/domain
 ## Error Handling
 
 The tool includes robust error handling:
-- RDAP queries retry on rate limits (HTTP 429) and server errors, honouring `Retry-After`, with at most 4 parallel requests per registry
+- RDAP queries retry on rate limits (HTTP 429) and server errors, honouring `Retry-After`, with at most 4 parallel requests per registry. A registry that answers 429 with a long `Retry-After` (some ban an address for hours after a daily quota) is not asked again until that time; those domains fall back to DNS/WHOIS
 - Automatic retry mechanism for WHOIS queries (3 attempts)
 - When a registry refuses to answer (rate limited) or no server answers, the domain is counted as an **error**, not as registered or available — slow down (`-delay`, fewer `-workers`) and scan again
 - Timeout settings for SSL certificate checks

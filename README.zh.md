@@ -278,7 +278,7 @@ go test -tags e2e -run TestAccuracy -v -timeout 60m ./internal/domain
 ## 错误处理
 
 工具包含强大的错误处理机制：
-- RDAP 遇到限流（HTTP 429）或服务器错误会自动重试，遵守 `Retry-After`，每个注册局最多 4 个并发请求
+- RDAP 遇到限流（HTTP 429）或服务器错误会自动重试，遵守 `Retry-After`，每个注册局最多 4 个并发请求。如果注册局返回 429 且 `Retry-After` 很长（有些注册局超出每日配额后会封禁 IP 数小时），在此期间不再向它查询，这些域名改用 DNS/WHOIS 判断
 - WHOIS 查询自动重试机制（3次尝试）
 - 注册局拒绝回答（限流）或没有任何服务器应答时，该域名计为**错误**，既不算已注册也不算可注册——请放慢速度（`-delay`、减少 `-workers`）后重新扫描
 - SSL 证书检查超时设置

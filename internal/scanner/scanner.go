@@ -42,6 +42,26 @@ func (networkChecker) CheckLifecycle(d string) (bool, []string, domain.Lifecycle
 // NetworkChecker is the real Checker: RDAP first, then DNS, WHOIS and SSL.
 var NetworkChecker Checker = networkChecker{}
 
+type rdapChecker struct{}
+
+func (c rdapChecker) Check(d string) (bool, []string, error) {
+	available, sigs, _, err := c.CheckLifecycle(d)
+	return available, sigs, err
+}
+
+func (rdapChecker) CheckLifecycle(d string) (bool, []string, domain.Lifecycle, error) {
+	available, life, err := domain.LookupRDAP(d)
+	if err != nil || available {
+		return available, nil, life, err
+	}
+	return false, []string{"RDAP"}, life, nil
+}
+
+// RDAPChecker asks only the registry's RDAP server. Use it where a wrong
+// "available" costs more than an unanswered name, or to stay within a
+// registry's rate limits: it never falls back to DNS, WHOIS or TLS.
+var RDAPChecker Checker = rdapChecker{}
+
 // Result is the check result for a single domain.
 type Result struct {
 	Domain     string

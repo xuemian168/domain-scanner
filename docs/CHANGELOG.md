@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `domain.LookupRDAP` and `scanner.RDAPChecker`: ask only the registry's RDAP server, with no DNS/WHOIS/TLS fallback. Errors are `ErrRateLimited`, `ErrNoRDAP` or `ErrNoAnswer`
+
+### Changed
+- A registry that answers HTTP 429 with a `Retry-After` longer than the retry backoff is no longer asked until that time has passed; lookups for its TLDs fail at once (and `Check` falls back to DNS/WHOIS) instead of each one retrying
+
 ## [1.5.1] - 2026-12-18
 
 ### Added
