@@ -14,9 +14,10 @@ import (
 type rdapStatus int
 
 const (
-	rdapUnknown    rdapStatus = iota // no RDAP server, rate limited, or network error
+	rdapUnknown    rdapStatus = iota // no RDAP server, server error or network error
 	rdapRegistered                   // HTTP 200
 	rdapFree                         // HTTP 404
+	rdapLimited                      // HTTP 429 after retries, or the server asked us to stay away
 )
 
 const (
@@ -46,6 +47,7 @@ var (
 	rdapBootstrapURL = "https://data.iana.org/rdap/dns.json"
 	rdapHTTPClient   = &http.Client{Timeout: 10 * time.Second}
 	sleep            = time.Sleep
+	now              = time.Now
 )
 
 var (
@@ -54,7 +56,33 @@ var (
 
 	rdapSlotsMu sync.Mutex
 	rdapSlots   = map[string]chan struct{}{}
+
+	// rdapBlocked holds servers that answered 429 with a Retry-After longer
+	// than rdapMaxBackoff (some registries ban an address for hours after a
+	// daily quota). Until the time passes they are not asked at all, instead
+	// of every lookup waiting through its retries.
+	rdapBlockedMu sync.Mutex
+	rdapBlocked   = map[string]time.Time{}
 )
+
+func blockedUntil(base string) (time.Time, bool) {
+	rdapBlockedMu.Lock()
+	defer rdapBlockedMu.Unlock()
+	until, ok := rdapBlocked[base]
+	if ok && !now().Before(until) {
+		delete(rdapBlocked, base)
+		return time.Time{}, false
+	}
+	return until, ok
+}
+
+func block(base string, until time.Time) {
+	rdapBlockedMu.Lock()
+	defer rdapBlockedMu.Unlock()
+	if until.After(rdapBlocked[base]) {
+		rdapBlocked[base] = until
+	}
+}
 
 // acquireSlot blocks until a request slot for the RDAP server is free and
 // returns the function that releases it.
@@ -129,12 +157,16 @@ func pickHTTPS(urls []string) string {
 
 // rdapLookup asks the domain's registry whether it is registered and, if so,
 // what it publishes about the domain's expiry. Rate limits and server errors
-// are retried with backoff; anything else inconclusive returns rdapUnknown so
-// the caller can fall back to DNS/WHOIS.
+// are retried with backoff; a rate limit that persists, or one that asks for a
+// longer pause than rdapMaxBackoff, returns rdapLimited. Anything else
+// inconclusive returns rdapUnknown so the caller can fall back to DNS/WHOIS.
 func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 	base, ok := rdapServerFor(domain)
 	if !ok {
 		return rdapUnknown, Lifecycle{}
+	}
+	if _, blocked := blockedUntil(base); blocked {
+		return rdapLimited, Lifecycle{}
 	}
 	release := acquireSlot(base)
 	defer release()
@@ -167,7 +199,16 @@ func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 			return rdapRegistered, body.lifecycle()
 		case resp.StatusCode == http.StatusNotFound:
 			return rdapFree, Lifecycle{}
-		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		case resp.StatusCode == http.StatusTooManyRequests:
+			if wait, ok := retryAfterSeconds(resp.Header.Get("Retry-After")); ok && wait > rdapMaxBackoff {
+				block(base, now().Add(wait))
+				return rdapLimited, Lifecycle{}
+			}
+			if attempt == rdapMaxAttempts {
+				return rdapLimited, Lifecycle{}
+			}
+			sleep(retryAfter(resp.Header.Get("Retry-After"), attempt))
+		case resp.StatusCode >= 500:
 			if attempt < rdapMaxAttempts {
 				sleep(retryAfter(resp.Header.Get("Retry-After"), attempt))
 			}
@@ -178,16 +219,22 @@ func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 	return rdapUnknown, Lifecycle{}
 }
 
+// retryAfterSeconds parses a Retry-After header given in seconds.
+func retryAfterSeconds(h string) (time.Duration, bool) {
+	secs, err := strconv.Atoi(strings.TrimSpace(h))
+	if err != nil || secs <= 0 {
+		return 0, false
+	}
+	return time.Duration(secs) * time.Second, true
+}
+
 // retryAfter returns how long to wait before the next attempt: the
 // Retry-After header in seconds if present, otherwise exponential backoff
 // (2s, 4s, ...). The result is capped at rdapMaxBackoff.
 func retryAfter(h string, attempt int) time.Duration {
-	secs, err := strconv.Atoi(strings.TrimSpace(h))
-	if err != nil || secs <= 0 {
-		secs = 1 << attempt
+	d, ok := retryAfterSeconds(h)
+	if !ok {
+		d = time.Duration(1<<attempt) * time.Second
 	}
-	if d := time.Duration(secs) * time.Second; d < rdapMaxBackoff {
-		return d
-	}
-	return rdapMaxBackoff
+	return min(d, rdapMaxBackoff)
 }

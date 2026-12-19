@@ -33,9 +33,10 @@ func (f fakeNet) install(t *testing.T) {
 		sl     func(time.Duration)
 		client *http.Client
 		boot   string
-	}{lookupNS, lookupIP, lookupMX, whoisQuery, hasTLSCert, sleep, rdapHTTPClient, rdapBootstrapURL}
+		now    func() time.Time
+	}{lookupNS, lookupIP, lookupMX, whoisQuery, hasTLSCert, sleep, rdapHTTPClient, rdapBootstrapURL, now}
 	t.Cleanup(func() {
-		lookupNS, lookupIP, lookupMX, whoisQuery, hasTLSCert, sleep = old.ns, old.ip, old.mx, old.who, old.tlsFn, old.sl
+		lookupNS, lookupIP, lookupMX, whoisQuery, hasTLSCert, sleep, now = old.ns, old.ip, old.mx, old.who, old.tlsFn, old.sl, old.now
 		rdapHTTPClient, rdapBootstrapURL = old.client, old.boot
 		resetRDAP()
 	})
@@ -82,6 +83,7 @@ func resetRDAP() {
 	rdapServersOnce = sync.Once{}
 	rdapServers = nil
 	rdapSlots = map[string]chan struct{}{}
+	rdapBlocked = map[string]time.Time{}
 }
 
 func rdapStatusHandler(code int) http.HandlerFunc {

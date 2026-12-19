@@ -22,6 +22,12 @@ import (
 var (
 	// ErrRegistryRefused means the registry rate-limited or refused the query.
 	ErrRegistryRefused = errors.New("registry refused the query (rate limited); slow down and retry later")
+	// ErrRateLimited means the registry's RDAP server is rate limiting this
+	// client; LookupRDAP returns it without asking again until the pause the
+	// server requested has passed.
+	ErrRateLimited = errors.New("registry RDAP server is rate limiting; retry later")
+	// ErrNoRDAP means no RDAP server is known for the domain's TLD.
+	ErrNoRDAP = errors.New("no RDAP server for this TLD")
 	// ErrNoAnswer means no RDAP or WHOIS server answered.
 	ErrNoAnswer = errors.New("no RDAP or WHOIS answer; status unknown")
 )
@@ -352,6 +358,26 @@ func CheckDomainSignatures(domain string) ([]string, error) {
 func Check(domain string) (bool, []string, error) {
 	available, signatures, _, err := CheckLifecycle(domain)
 	return available, signatures, err
+}
+
+// LookupRDAP asks only the registry's RDAP server, with no DNS, WHOIS or TLS
+// fallback, so it is cheap and its answer always comes from the registry.
+// The error is ErrNoRDAP, ErrRateLimited or ErrNoAnswer when the registry did
+// not answer.
+func LookupRDAP(domain string) (available bool, life Lifecycle, err error) {
+	if _, ok := rdapServerFor(domain); !ok {
+		return false, Lifecycle{}, ErrNoRDAP
+	}
+	switch status, life := rdapLookup(domain); status {
+	case rdapRegistered:
+		return false, life, nil
+	case rdapFree:
+		return true, Lifecycle{}, nil
+	case rdapLimited:
+		return false, Lifecycle{}, ErrRateLimited
+	default:
+		return false, Lifecycle{}, ErrNoAnswer
+	}
 }
 
 // CheckLifecycle is Check that also returns what the registry publishes over
