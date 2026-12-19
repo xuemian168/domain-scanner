@@ -128,3 +128,22 @@ func TestCheckFallsBackWhenRDAPBlocked(t *testing.T) {
 		t.Fatalf("got %v %v %v", avail, sigs, err)
 	}
 }
+
+func TestRDAPHost(t *testing.T) {
+	resetRDAP()
+	t.Cleanup(resetRDAP)
+	rdapServersOnce.Do(func() {})
+	rdapServers = map[string]string{
+		"xyz": "https://rdap.CentralNic.com/xyz/",
+		"fm":  "https://rdap.centralnic.com/fm/",
+		"odd": "not a url",
+	}
+	for domain, want := range map[string]string{"a.xyz": "rdap.centralnic.com", "a.fm": "rdap.centralnic.com", "a.odd": "not a url"} {
+		if got, ok := RDAPHost(domain); !ok || got != want {
+			t.Errorf("RDAPHost(%s) = %q, %v", domain, got, ok)
+		}
+	}
+	if _, ok := RDAPHost("a.none"); ok {
+		t.Error("want no host for an unknown TLD")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,7 +63,7 @@ var (
 	rdapSlotsMu sync.Mutex
 	rdapSlots   = map[string]chan struct{}{}
 
-	// rdapBlocked holds servers that answered 403, or 429 with a Retry-After
+	// rdapBlocked holds hosts that answered 403, or 429 with a Retry-After
 	// longer than rdapMaxBackoff (some registries ban an address for hours
 	// after a daily quota). Until the time passes they are not asked at all, instead
 	// of every lookup waiting through its retries.
@@ -70,37 +71,56 @@ var (
 	rdapBlocked   = map[string]time.Time{}
 )
 
-func blockedUntil(base string) (time.Time, bool) {
+func blockedUntil(host string) (time.Time, bool) {
 	rdapBlockedMu.Lock()
 	defer rdapBlockedMu.Unlock()
-	until, ok := rdapBlocked[base]
+	until, ok := rdapBlocked[host]
 	if ok && !now().Before(until) {
-		delete(rdapBlocked, base)
+		delete(rdapBlocked, host)
 		return time.Time{}, false
 	}
 	return until, ok
 }
 
-func block(base string, until time.Time) {
+func block(host string, until time.Time) {
 	rdapBlockedMu.Lock()
 	defer rdapBlockedMu.Unlock()
-	if until.After(rdapBlocked[base]) {
-		rdapBlocked[base] = until
+	if until.After(rdapBlocked[host]) {
+		rdapBlocked[host] = until
 	}
 }
 
 // acquireSlot blocks until a request slot for the RDAP server is free and
 // returns the function that releases it.
-func acquireSlot(base string) func() {
+func acquireSlot(host string) func() {
 	rdapSlotsMu.Lock()
-	slots, ok := rdapSlots[base]
+	slots, ok := rdapSlots[host]
 	if !ok {
 		slots = make(chan struct{}, rdapPerServer)
-		rdapSlots[base] = slots
+		rdapSlots[host] = slots
 	}
 	rdapSlotsMu.Unlock()
 	slots <- struct{}{}
 	return func() { <-slots }
+}
+
+// RDAPHost returns the host name of the RDAP server for domain's TLD, such
+// as "rdap.centralnic.com". TLDs that share a host share its rate limits.
+func RDAPHost(domain string) (string, bool) {
+	base, ok := rdapServerFor(domain)
+	if !ok {
+		return "", false
+	}
+	return hostOf(base), true
+}
+
+// hostOf returns the host of an RDAP base URL, or the URL itself if it
+// does not parse.
+func hostOf(base string) string {
+	if u, err := url.Parse(base); err == nil && u.Host != "" {
+		return strings.ToLower(u.Host)
+	}
+	return base
 }
 
 // rdapServerFor returns the RDAP base URL (ending in "/") for the domain's TLD.
@@ -172,10 +192,13 @@ func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 	if !ok {
 		return rdapUnknown, Lifecycle{}
 	}
-	if _, blocked := blockedUntil(base); blocked {
+	// Limits apply per host: one registry serves many TLDs under paths of
+	// the same host (rdap.centralnic.com/xyz/, /fm/, ...).
+	host := hostOf(base)
+	if _, blocked := blockedUntil(host); blocked {
 		return rdapLimited, Lifecycle{}
 	}
-	release := acquireSlot(base)
+	release := acquireSlot(host)
 	defer release()
 
 	for attempt := 1; attempt <= rdapMaxAttempts; attempt++ {
@@ -208,7 +231,7 @@ func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 			return rdapFree, Lifecycle{}
 		case resp.StatusCode == http.StatusTooManyRequests:
 			if wait, ok := retryAfterSeconds(resp.Header.Get("Retry-After")); ok && wait > rdapMaxBackoff {
-				block(base, now().Add(wait))
+				block(host, now().Add(wait))
 				return rdapLimited, Lifecycle{}
 			}
 			if attempt == rdapMaxAttempts {
@@ -216,7 +239,7 @@ func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 			}
 			sleep(retryAfter(resp.Header.Get("Retry-After"), attempt))
 		case resp.StatusCode == http.StatusForbidden:
-			block(base, now().Add(rdapForbiddenPause))
+			block(host, now().Add(rdapForbiddenPause))
 			return rdapLimited, Lifecycle{}
 		case resp.StatusCode >= 500:
 			if attempt < rdapMaxAttempts {
