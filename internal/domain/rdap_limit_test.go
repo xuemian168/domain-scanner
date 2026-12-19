@@ -18,7 +18,8 @@ func TestLookupRDAP(t *testing.T) {
 		{"registered", http.StatusOK, false, nil},
 		{"free", http.StatusNotFound, true, nil},
 		{"server error", http.StatusBadGateway, false, ErrNoAnswer},
-		{"forbidden", http.StatusForbidden, false, ErrNoAnswer},
+		{"forbidden", http.StatusForbidden, false, ErrRateLimited},
+		{"bad request", http.StatusBadRequest, false, ErrNoAnswer},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,6 +88,32 @@ func TestRDAPLongRetryAfterBlocksServer(t *testing.T) {
 	}
 	if calls.Load() != 2 {
 		t.Fatalf("calls = %d, want 2", calls.Load())
+	}
+}
+
+// A 403 means the address is over its quota: the server is blocked for
+// rdapForbiddenPause instead of being asked for every name.
+func TestRDAPForbiddenBlocksServer(t *testing.T) {
+	var calls atomic.Int32
+	fakeNet{rdap: func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}}.install(t)
+	clock := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	now = func() time.Time { return clock }
+
+	for i := 0; i < 3; i++ {
+		if _, _, err := LookupRDAP("qzxv.test"); !errors.Is(err, ErrRateLimited) {
+			t.Fatalf("lookup %d: err = %v, want ErrRateLimited", i, err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls while blocked = %d, want 1", calls.Load())
+	}
+	clock = clock.Add(rdapForbiddenPause)
+	_, _, _ = LookupRDAP("qzxv.test")
+	if calls.Load() != 2 {
+		t.Fatalf("calls after the pause = %d, want 2", calls.Load())
 	}
 }
 

@@ -17,7 +17,7 @@ const (
 	rdapUnknown    rdapStatus = iota // no RDAP server, server error or network error
 	rdapRegistered                   // HTTP 200
 	rdapFree                         // HTTP 404
-	rdapLimited                      // HTTP 429 after retries, or the server asked us to stay away
+	rdapLimited                      // HTTP 429 after retries, HTTP 403, or the server asked us to stay away
 )
 
 const (
@@ -28,6 +28,11 @@ const (
 	// registries answer 503 when a client sends too many at once.
 	rdapPerServer = 4
 	rdapMaxBody   = 256 << 10
+	// rdapForbiddenPause is how long a server that answered 403 is left
+	// alone. Registries answer 403 to an address over its query quota
+	// (CentralNic's firewall, Verisign's "Number of allowed queries
+	// exceeded") without a Retry-After; asking on only extends the ban.
+	rdapForbiddenPause = 6 * time.Hour
 )
 
 // rdapFallbackServers lists registries that run RDAP but are missing from the
@@ -57,9 +62,9 @@ var (
 	rdapSlotsMu sync.Mutex
 	rdapSlots   = map[string]chan struct{}{}
 
-	// rdapBlocked holds servers that answered 429 with a Retry-After longer
-	// than rdapMaxBackoff (some registries ban an address for hours after a
-	// daily quota). Until the time passes they are not asked at all, instead
+	// rdapBlocked holds servers that answered 403, or 429 with a Retry-After
+	// longer than rdapMaxBackoff (some registries ban an address for hours
+	// after a daily quota). Until the time passes they are not asked at all, instead
 	// of every lookup waiting through its retries.
 	rdapBlockedMu sync.Mutex
 	rdapBlocked   = map[string]time.Time{}
@@ -158,7 +163,9 @@ func pickHTTPS(urls []string) string {
 // rdapLookup asks the domain's registry whether it is registered and, if so,
 // what it publishes about the domain's expiry. Rate limits and server errors
 // are retried with backoff; a rate limit that persists, or one that asks for a
-// longer pause than rdapMaxBackoff, returns rdapLimited. Anything else
+// longer pause than rdapMaxBackoff, returns rdapLimited, as does 403 (an
+// address over its quota), which also blocks the server for
+// rdapForbiddenPause. Anything else
 // inconclusive returns rdapUnknown so the caller can fall back to DNS/WHOIS.
 func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 	base, ok := rdapServerFor(domain)
@@ -208,6 +215,9 @@ func rdapLookup(domain string) (rdapStatus, Lifecycle) {
 				return rdapLimited, Lifecycle{}
 			}
 			sleep(retryAfter(resp.Header.Get("Retry-After"), attempt))
+		case resp.StatusCode == http.StatusForbidden:
+			block(base, now().Add(rdapForbiddenPause))
+			return rdapLimited, Lifecycle{}
 		case resp.StatusCode >= 500:
 			if attempt < rdapMaxAttempts {
 				sleep(retryAfter(resp.Header.Get("Retry-After"), attempt))
