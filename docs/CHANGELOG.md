@@ -8,11 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `domain.RDAPHost`: the RDAP server host of a domain's TLD, so callers can share limits between TLDs served by one registry
 - `domain.LookupRDAP` and `scanner.RDAPChecker`: ask only the registry's RDAP server, with no DNS/WHOIS/TLS fallback. Errors are `ErrRateLimited`, `ErrNoRDAP` or `ErrNoAnswer`
 
 ### Changed
 - A registry that answers HTTP 429 with a `Retry-After` longer than the retry backoff is no longer asked until that time has passed; lookups for its TLDs fail at once (and `Check` falls back to DNS/WHOIS) instead of each one retrying
 - A registry that answers HTTP 403 (an address over its query quota, e.g. CentralNic and .tv) is treated as a rate limit and left alone for 6 hours, instead of being asked for every remaining name
+- Rate-limit blocks and the per-server request limit now apply per RDAP host, so TLDs served by one registry under different paths (rdap.centralnic.com/xyz/, /fm/, ...) share them
 
 ## [1.5.1] - 2026-12-18
 
