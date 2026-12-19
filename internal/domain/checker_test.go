@@ -144,7 +144,7 @@ func TestCheckRDAPRetriesThenFallsBack(t *testing.T) {
 func TestCheckRDAPUnexpectedStatusFallsBack(t *testing.T) {
 	fakeNet{
 		whois: func(string, ...string) (string, error) { return "Status: free", nil },
-		rdap:  rdapStatusHandler(http.StatusForbidden),
+		rdap:  rdapStatusHandler(http.StatusBadRequest),
 	}.install(t)
 	avail, _, err := Check("qzxv.test")
 	if err != nil || !avail {
