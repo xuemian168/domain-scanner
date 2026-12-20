@@ -144,6 +144,7 @@ var (
 		"regulatory reserved",
 		"regulatory block",
 		"unavailable for registration",
+		"not available for registration",
 		"not available for public registration",
 		"not available for general registration",
 		"registration not permitted",
@@ -479,6 +480,10 @@ func checkWHOISAvailability(domain string) (bool, error) {
 }
 
 func isAvailableFromWHOIS(result string) bool {
+	// "not available for registration" contains "available for registration".
+	if strings.Contains(result, "not available") || strings.Contains(result, "unavailable for registration") {
+		return false
+	}
 	// Most common patterns first for early return
 	if strings.Contains(result, "status: free") ||
 		strings.Contains(result, "not found") ||

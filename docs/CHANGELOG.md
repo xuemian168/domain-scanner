@@ -8,8 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `domain.WhoisHeld`: asks WHOIS whether a name RDAP reports as not found is still reserved, premium-withheld or on record (PIR, .tv, .ky and others answer RDAP 404 for reserved names)
 - `domain.RDAPHost`: the RDAP server host of a domain's TLD, so callers can share limits between TLDs served by one registry
 - `domain.LookupRDAP` and `scanner.RDAPChecker`: ask only the registry's RDAP server, with no DNS/WHOIS/TLS fallback. Errors are `ErrRateLimited`, `ErrNoRDAP` or `ErrNoAnswer`
+
+### Fixed
+- WHOIS answers such as "This name is not available for registration" (.ky) were read as available, because they contain "available for registration"
 
 ### Changed
 - A registry that answers HTTP 429 with a `Retry-After` longer than the retry backoff is no longer asked until that time has passed; lookups for its TLDs fail at once (and `Check` falls back to DNS/WHOIS) instead of each one retrying
