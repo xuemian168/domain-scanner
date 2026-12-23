@@ -2,7 +2,6 @@
 package stats
 
 import (
-	"math"
 	"os"
 	"sync/atomic"
 	"time"
@@ -84,8 +83,9 @@ func (c *Collector) CalculateQPS() float64 {
 	return float64(processed) / elapsed
 }
 
-// CalculateETA returns the estimated remaining time.
-func (c *Collector) CalculateETA() time.Duration {
+// ETASeconds returns the estimated remaining time in seconds. It is a float,
+// not a time.Duration, so huge scans (beyond about 292 years) do not overflow.
+func (c *Collector) ETASeconds() float64 {
 	qps := c.CalculateQPS()
 	if qps < 0.001 {
 		return 0
@@ -95,12 +95,7 @@ func (c *Collector) CalculateETA() time.Duration {
 	if remaining <= 0 {
 		return 0
 	}
-	// Saturate instead of overflowing time.Duration when remaining/qps is huge.
-	secs := float64(remaining) / qps
-	if secs >= time.Duration(math.MaxInt64).Seconds() {
-		return time.Duration(math.MaxInt64)
-	}
-	return time.Duration(secs) * time.Second
+	return float64(remaining) / qps
 }
 
 // GetProgress returns the progress as a percentage.
@@ -141,7 +136,7 @@ func (c *Collector) Snapshot() Snapshot {
 		TotalWorkers:  c.totalWorkers,
 		Progress:      c.GetProgress(),
 		QPS:           c.CalculateQPS(),
-		ETASeconds:    c.CalculateETA().Seconds(),
+		ETASeconds:    c.ETASeconds(),
 		ElapsedSecs:   time.Since(c.startTime).Seconds(),
 	}
 }

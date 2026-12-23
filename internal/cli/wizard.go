@@ -104,6 +104,6 @@ func printPlan(cfg scanner.Config) {
 			fmt.Printf("Examples   : %v\n", res.Samples)
 		}
 	}
-	fmt.Printf("Est. time  : at least %s\n", HumanDuration(est.Duration))
+	fmt.Printf("Est. time  : at least %s\n", HumanDuration(est.DurationS))
 	fmt.Printf("\nNext time you can run this directly:\n  \033[1;32m%s\033[0m\n", est.Command)
 }
