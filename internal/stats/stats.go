@@ -2,6 +2,7 @@
 package stats
 
 import (
+	"math"
 	"os"
 	"sync/atomic"
 	"time"
@@ -94,7 +95,12 @@ func (c *Collector) CalculateETA() time.Duration {
 	if remaining <= 0 {
 		return 0
 	}
-	return time.Duration(float64(remaining)/qps) * time.Second
+	// Saturate instead of overflowing time.Duration when remaining/qps is huge.
+	secs := float64(remaining) / qps
+	if secs >= time.Duration(math.MaxInt64).Seconds() {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(secs) * time.Second
 }
 
 // GetProgress returns the progress as a percentage.

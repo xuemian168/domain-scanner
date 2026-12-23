@@ -91,3 +91,19 @@ func TestRenderer(t *testing.T) {
 		t.Fatal("stdout redirected to /dev/null should not be a terminal")
 	}
 }
+
+// Early in a huge scan the remaining count divided by a small QPS is far
+// beyond what time.Duration can hold; the ETA used to wrap around.
+func TestCalculateETAHugeScan(t *testing.T) {
+	c := NewCollector(1<<50, 4)
+	c.startTime = time.Now().Add(-2 * time.Second)
+	for i := 0; i < 4; i++ {
+		c.IncrementProcessed()
+	}
+	if eta := c.CalculateETA(); eta <= 0 {
+		t.Fatalf("eta = %v, want a large positive value", eta)
+	}
+	if got := c.Snapshot().ETASeconds; got <= 0 {
+		t.Fatalf("ETASeconds = %v, want positive", got)
+	}
+}
