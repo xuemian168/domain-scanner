@@ -175,3 +175,18 @@ func TestEstimate(t *testing.T) {
 		t.Fatal("expected large scan")
 	}
 }
+
+// A huge scan with a delay used to overflow time.Duration and report a
+// negative or wrapped-around time.
+func TestEstimateDurationDoesNotOverflow(t *testing.T) {
+	c := DefaultConfig()
+	c.Length, c.Pattern, c.DelayMs, c.Workers = 8, "a", 1000, 10 // 36^8 candidates
+	est := EstimateScan(c)
+	if est.Duration <= 0 || est.DurationS <= 0 {
+		t.Fatalf("duration = %v (%vs), want a positive estimate", est.Duration, est.DurationS)
+	}
+	want := float64(est.Total) * 1000 / 1000 / 10 // seconds
+	if est.DurationS < want*0.99 || est.DurationS > want*1.01 {
+		t.Fatalf("DurationS = %v, want about %v", est.DurationS, want)
+	}
+}

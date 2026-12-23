@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -134,14 +135,20 @@ type Estimate struct {
 // EstimateScan estimates the scan size. Call Validate first.
 func EstimateScan(c Config) Estimate {
 	total, _ := generator.SpaceSize(c.generatorOptions())
-	var d time.Duration
+	// Work in float seconds: the product in nanoseconds overflows int64 for
+	// large scans. Duration saturates at its maximum, DurationS keeps the value.
+	var secs float64
 	if c.Workers > 0 {
-		d = time.Duration(total) * time.Duration(c.DelayMs) * time.Millisecond / time.Duration(c.Workers)
+		secs = float64(total) * float64(c.DelayMs) / 1000 / float64(c.Workers)
+	}
+	d := time.Duration(math.MaxInt64)
+	if secs < d.Seconds() {
+		d = time.Duration(secs * float64(time.Second))
 	}
 	return Estimate{
 		Total:     total,
 		Duration:  d,
-		DurationS: d.Seconds(),
+		DurationS: secs,
 		LargeScan: total > LargeScanThreshold,
 		Command:   c.Command(),
 	}
