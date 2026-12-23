@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-24
+
 ### Added
 - `domain.WhoisHeld`: asks WHOIS whether a name RDAP reports as not found is still reserved, premium-withheld or on record (PIR, .tv, .ky and others answer RDAP 404 for reserved names)
 - `domain.RDAPHost`: the RDAP server host of a domain's TLD, so callers can share limits between TLDs served by one registry
@@ -21,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A registry that answers HTTP 429 with a `Retry-After` longer than the retry backoff is no longer asked until that time has passed; lookups for its TLDs fail at once (and `Check` falls back to DNS/WHOIS) instead of each one retrying
 - A registry that answers HTTP 403 (an address over its query quota, e.g. CentralNic and .tv) is treated as a rate limit and left alone for 6 hours, instead of being asked for every remaining name
 - Rate-limit blocks and the per-server request limit now apply per RDAP host, so TLDs served by one registry under different paths (rdap.centralnic.com/xyz/, /fm/, ...) share them
+
+## [1.7.0] - 2026-12-19
+
+### Added
+- `-expiring N` (and an "Expiring" tab in the graphical interface) lists registered names that expire within N days or are already being deleted, read from the registry's RDAP answer
+
+### Changed
+- `golang.org/x/net` upgraded to v0.55.0 (fixes three advisories); building from source needs Go 1.25+
+
+## [1.6.0] - 2026-12-18
+
+### Changed
+- Asks the registry over RDAP first, then DNS/WHOIS/TLS. `.li` and `.cx` work again
+- A registry that rate-limits or does not answer counts as an error instead of "registered"
+- `-version` shows the module version when installed with `go install`
 
 ## [1.5.1] - 2026-12-18
 

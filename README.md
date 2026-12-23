@@ -391,6 +391,11 @@ This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE)
 
 ## Recent Updates
 
+### v1.8.0 - 2026-12-24
+- **Respects registry limits**: a registry that answers 429 with a long `Retry-After`, or 403 (over its query quota, e.g. CentralNic and .tv), is left alone until the ban ends instead of being asked for every remaining name; TLDs served by one registry share the limit
+- **Fewer false "available"**: WHOIS answers such as "not available for registration" (.ky) are no longer read as available
+- **Huge scans**: the time estimate and live ETA no longer overflow to a negative time; times of a year or more are shown in years (thanks @Branson404, #28)
+
 ### v1.7.0 - 2026-12-19
 - **Expiring domains**: `-expiring N` (and an "Expiring" tab in the graphical interface) lists registered names that expire within N days or are already being deleted, read from the registry's RDAP answer at no extra query cost
 - **Dependencies**: `golang.org/x/net` upgraded to v0.55.0 (fixes three advisories); building from source or with `go install` now needs Go 1.25+
