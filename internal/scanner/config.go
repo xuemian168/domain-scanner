@@ -2,7 +2,6 @@ package scanner
 
 import (
 	"fmt"
-	"math"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -125,29 +124,23 @@ func (c Config) generatorOptions() generator.Options {
 
 // Estimate is an estimate of the scan size.
 type Estimate struct {
-	Total     int64         `json:"total"` // upper bound of candidates before regex filtering
-	Duration  time.Duration `json:"-"`     // estimated duration (counts delay only, not network time)
-	DurationS float64       `json:"durationSeconds"`
-	LargeScan bool          `json:"largeScan"`
-	Command   string        `json:"command"`
+	Total     int64   `json:"total"`           // upper bound of candidates before regex filtering
+	DurationS float64 `json:"durationSeconds"` // estimated seconds (counts delay only, not network time)
+	LargeScan bool    `json:"largeScan"`
+	Command   string  `json:"command"`
 }
 
 // EstimateScan estimates the scan size. Call Validate first.
 func EstimateScan(c Config) Estimate {
 	total, _ := generator.SpaceSize(c.generatorOptions())
-	// Work in float seconds: the product in nanoseconds overflows int64 for
-	// large scans. Duration saturates at its maximum, DurationS keeps the value.
+	// Float seconds, not time.Duration: in nanoseconds a large scan overflows
+	// int64 (time.Duration ends at about 292 years).
 	var secs float64
 	if c.Workers > 0 {
 		secs = float64(total) * float64(c.DelayMs) / 1000 / float64(c.Workers)
 	}
-	d := time.Duration(math.MaxInt64)
-	if secs < d.Seconds() {
-		d = time.Duration(secs * float64(time.Second))
-	}
 	return Estimate{
 		Total:     total,
-		Duration:  d,
 		DurationS: secs,
 		LargeScan: total > LargeScanThreshold,
 		Command:   c.Command(),

@@ -183,7 +183,7 @@ func printLargeScanWarning(cfg scanner.Config, est scanner.Estimate) {
 	fmt.Printf("• Delay: %d ms between queries\n", cfg.DelayMs)
 	fmt.Println()
 	fmt.Println("📊 \033[1;36mEstimated Impact:\033[0m")
-	fmt.Printf("• Scan time: at least %s\n", HumanDuration(est.Duration))
+	fmt.Printf("• Scan time: at least %s\n", HumanDuration(est.DurationS))
 	fmt.Printf("• Network requests: %d total\n", est.Total)
 	fmt.Println()
 	fmt.Println("💡 \033[1;32mRecommendations:\033[0m")
@@ -195,16 +195,21 @@ func printLargeScanWarning(cfg scanner.Config, est scanner.Estimate) {
 	fmt.Println("═══════════════════════════════════════════════════════")
 }
 
-// HumanDuration formats a duration as a human-readable string.
-func HumanDuration(d time.Duration) string {
+// HumanDuration formats a duration in seconds as a human-readable string.
+// It takes seconds so estimates beyond time.Duration's range (about 292
+// years) are shown as they are.
+func HumanDuration(sec float64) string {
+	const day = 24 * 3600
 	switch {
-	case d >= 24*time.Hour:
-		return fmt.Sprintf("~%.1f days", d.Hours()/24)
-	case d >= time.Hour:
-		return fmt.Sprintf("~%.1f hours", d.Hours())
-	case d >= time.Minute:
-		return fmt.Sprintf("~%.0f minutes", d.Minutes())
+	case sec >= 365*day:
+		return fmt.Sprintf("~%.0f years", sec/(365*day))
+	case sec >= day:
+		return fmt.Sprintf("~%.1f days", sec/day)
+	case sec >= 3600:
+		return fmt.Sprintf("~%.1f hours", sec/3600)
+	case sec >= 60:
+		return fmt.Sprintf("~%.0f minutes", sec/60)
 	default:
-		return fmt.Sprintf("~%.0f seconds", d.Seconds())
+		return fmt.Sprintf("~%.0f seconds", sec)
 	}
 }

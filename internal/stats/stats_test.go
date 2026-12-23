@@ -1,6 +1,7 @@
 package stats
 
 import (
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func TestCollector(t *testing.T) {
 		t.Fatalf("progress = %v", p)
 	}
 	// Under one second, QPS and ETA are both zero.
-	if c.CalculateQPS() != 0 || c.CalculateETA() != 0 {
+	if c.CalculateQPS() != 0 || c.ETASeconds() != 0 {
 		t.Fatal("expected zero QPS/ETA before 1s")
 	}
 
@@ -34,12 +35,12 @@ func TestCollector(t *testing.T) {
 	if qps := c.CalculateQPS(); qps < 1.9 || qps > 2.1 {
 		t.Fatalf("qps = %v", qps)
 	}
-	if eta := c.CalculateETA(); eta < 2*time.Second || eta > 4*time.Second {
+	if eta := c.ETASeconds(); eta < 2 || eta > 4 {
 		t.Fatalf("eta = %v", eta)
 	}
 
 	c.SetTotalDomains(4)
-	if c.CalculateETA() != 0 || c.GetProgress() != 100 {
+	if c.ETASeconds() != 0 || c.GetProgress() != 100 {
 		t.Fatal("finished scan should have zero ETA and 100% progress")
 	}
 	s := c.Snapshot()
@@ -52,15 +53,16 @@ func TestCollector(t *testing.T) {
 }
 
 func TestFormatDuration(t *testing.T) {
-	tests := map[time.Duration]string{
-		0:                             "--:--",
-		45 * time.Second:              "45s",
-		3*time.Minute + 5*time.Second: "3m05s",
-		2*time.Hour + 4*time.Minute:   "2h04m00s",
+	tests := map[float64]string{
+		0:                    "--:--",
+		45:                   "45s",
+		3*60 + 5:             "3m05s",
+		2*3600 + 4*60:        "2h04m00s",
+		400 * secondsPerYear: "400y", // beyond time.Duration's range
 	}
-	for d, want := range tests {
-		if got := formatDuration(d); got != want {
-			t.Errorf("formatDuration(%v) = %q, want %q", d, got, want)
+	for sec, want := range tests {
+		if got := formatDuration(sec); got != want {
+			t.Errorf("formatDuration(%v) = %q, want %q", sec, got, want)
 		}
 	}
 }
@@ -94,16 +96,14 @@ func TestRenderer(t *testing.T) {
 
 // Early in a huge scan the remaining count divided by a small QPS is far
 // beyond what time.Duration can hold; the ETA used to wrap around.
-func TestCalculateETAHugeScan(t *testing.T) {
+// The snapshot (web UI) and the status line keep the real value.
+func TestETASecondsHugeScan(t *testing.T) {
 	c := NewCollector(1<<50, 4)
 	c.startTime = time.Now().Add(-2 * time.Second)
 	for i := 0; i < 4; i++ {
 		c.IncrementProcessed()
 	}
-	if eta := c.CalculateETA(); eta <= 0 {
-		t.Fatalf("eta = %v, want a large positive value", eta)
-	}
-	if got := c.Snapshot().ETASeconds; got <= 0 {
-		t.Fatalf("ETASeconds = %v, want positive", got)
+	if got, max := c.Snapshot().ETASeconds, time.Duration(math.MaxInt64).Seconds(); got <= max {
+		t.Fatalf("ETASeconds = %v, want beyond the time.Duration range %v", got, max)
 	}
 }

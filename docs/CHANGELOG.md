@@ -13,9 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `domain.LookupRDAP` and `scanner.RDAPChecker`: ask only the registry's RDAP server, with no DNS/WHOIS/TLS fallback. Errors are `ErrRateLimited`, `ErrNoRDAP` or `ErrNoAnswer`
 
 ### Fixed
+- Scan time estimates and the live ETA no longer overflow on huge scans (e.g. 8 alphanumeric characters at the default delay showed a negative time). Times are kept in seconds, and estimates of a year or more are shown in years (`~8946 years`, ETA `8946y`)
 - WHOIS answers such as "This name is not available for registration" (.ky) were read as available, because they contain "available for registration"
 
 ### Changed
+- `scanner.Estimate` drops `Duration` and `stats.Collector.CalculateETA` is replaced by `ETASeconds`: use `Estimate.DurationS` and `ETASeconds`, which are in seconds
 - A registry that answers HTTP 429 with a `Retry-After` longer than the retry backoff is no longer asked until that time has passed; lookups for its TLDs fail at once (and `Check` falls back to DNS/WHOIS) instead of each one retrying
 - A registry that answers HTTP 403 (an address over its query quota, e.g. CentralNic and .tv) is treated as a rate limit and left alone for 6 hours, instead of being asked for every remaining name
 - Rate-limit blocks and the per-server request limit now apply per RDAP host, so TLDs served by one registry under different paths (rdap.centralnic.com/xyz/, /fm/, ...) share them

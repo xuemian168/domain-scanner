@@ -245,15 +245,16 @@ func TestRunScanWritesExpiringFile(t *testing.T) {
 }
 
 func TestHumanDuration(t *testing.T) {
-	tests := map[time.Duration]string{
-		30 * time.Second: "~30 seconds",
-		5 * time.Minute:  "~5 minutes",
-		3 * time.Hour:    "~3.0 hours",
-		72 * time.Hour:   "~3.0 days",
+	tests := map[float64]string{
+		30:                     "~30 seconds",
+		5 * 60:                 "~5 minutes",
+		3 * 3600:               "~3.0 hours",
+		72 * 3600:              "~3.0 days",
+		8921 * 365 * 24 * 3600: "~8921 years", // beyond time.Duration's range
 	}
-	for d, want := range tests {
-		if got := HumanDuration(d); got != want {
-			t.Errorf("HumanDuration(%v) = %q, want %q", d, got, want)
+	for sec, want := range tests {
+		if got := HumanDuration(sec); got != want {
+			t.Errorf("HumanDuration(%v) = %q, want %q", sec, got, want)
 		}
 	}
 }

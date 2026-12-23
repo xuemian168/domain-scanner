@@ -78,7 +78,7 @@ func (r *StatusRenderer) renderProgress() {
 	active := r.collector.GetActiveWorkers()
 	progress := r.collector.GetProgress()
 	qps := r.collector.CalculateQPS()
-	eta := r.collector.CalculateETA()
+	eta := r.collector.ETASeconds()
 	total := r.collector.GetTotalDomains()
 	totalWorkers := r.collector.GetTotalWorkers()
 
@@ -120,12 +120,16 @@ func (r *StatusRenderer) clearLine() {
 	}
 }
 
-// formatDuration formats a duration for display.
-func formatDuration(d time.Duration) string {
-	if d <= 0 {
+// formatDuration formats a duration in seconds for display. Durations of a
+// year or more are shown in years.
+func formatDuration(sec float64) string {
+	if sec <= 0 {
 		return "--:--"
 	}
-
+	if sec >= secondsPerYear {
+		return fmt.Sprintf("%.0fy", sec/secondsPerYear)
+	}
+	d := time.Duration(sec) * time.Second
 	hours := int(d.Hours())
 	minutes := int(d.Minutes()) % 60
 	seconds := int(d.Seconds()) % 60
@@ -138,3 +142,6 @@ func formatDuration(d time.Duration) string {
 	}
 	return fmt.Sprintf("%ds", seconds)
 }
+
+// secondsPerYear is a 365-day year.
+const secondsPerYear = 365 * 24 * 3600
