@@ -123,3 +123,22 @@ func TestParseDictionary(t *testing.T) {
 		t.Fatalf("err = %v, want ErrEmptyDictionary", err)
 	}
 }
+
+func TestParseDictionaryStripsBOM(t *testing.T) {
+	// Files saved by Windows editors (e.g. Notepad) start with a UTF-8 BOM.
+	words, err := ParseDictionary(strings.NewReader("\ufeffFoo\r\nbar\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(words, ",") != "foo,bar" {
+		t.Fatalf("words = %q, want [foo bar]", words)
+	}
+	// A BOM-only first line must not produce a bogus word.
+	words, err = ParseDictionary(strings.NewReader("\ufeff\nbaz\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(words, ",") != "baz" {
+		t.Fatalf("words = %q, want [baz]", words)
+	}
+}
