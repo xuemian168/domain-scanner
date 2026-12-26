@@ -265,13 +265,20 @@ func ReadDictionaryFile(path string) ([]string, error) {
 // ErrEmptyDictionary indicates the dictionary contains no valid words.
 var ErrEmptyDictionary = errors.New("dictionary is empty or contains no valid words")
 
-// ParseDictionary parses dictionary content: one word per line; blank lines and lines containing spaces are ignored; words are deduplicated and lowercased.
+// ParseDictionary parses dictionary content: one word per line; a leading UTF-8 BOM is dropped; blank lines and lines containing spaces are ignored; words are deduplicated and lowercased.
 func ParseDictionary(r io.Reader) ([]string, error) {
 	seen := make(map[string]bool)
 	var words []string
 	scanner := bufio.NewScanner(r)
+	first := true
 	for scanner.Scan() {
-		word := strings.ToLower(strings.TrimSpace(scanner.Text()))
+		line := scanner.Text()
+		if first {
+			// Files saved by some Windows editors start with a UTF-8 BOM.
+			line = strings.TrimPrefix(line, "\ufeff")
+			first = false
+		}
+		word := strings.ToLower(strings.TrimSpace(line))
 		if word == "" || strings.ContainsAny(word, " \t") || seen[word] {
 			continue
 		}
