@@ -332,6 +332,9 @@ git push origin feature/your-feature-name
 
 ## 最近更新
 
+### v1.8.1 - 2026-12-27
+- **Windows 上保存的字典文件**：文件开头的 UTF-8 BOM（记事本等编辑器可能添加）会被去掉，第一个词不再查错（感谢 @Paradoxicaly，#31）
+
 ### v1.8.0 - 2026-12-24
 - **遵守注册局限流**：注册局返回 429 且 `Retry-After` 很长，或返回 403（超出查询配额，如 CentralNic 和 .tv）时，在封禁结束前不再向它查询剩余名字；同一注册局下的后缀共用限额
 - **减少误报"可注册"**："not available for registration"（.ky）这类 WHOIS 答复不再被当成可注册

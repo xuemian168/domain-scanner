@@ -391,6 +391,9 @@ This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE)
 
 ## Recent Updates
 
+### v1.8.1 - 2026-12-27
+- **Dictionary files saved on Windows**: a UTF-8 BOM at the start of the file (added by some editors, such as Notepad) is dropped, so the first word is checked correctly (thanks @Paradoxicaly, #31)
+
 ### v1.8.0 - 2026-12-24
 - **Respects registry limits**: a registry that answers 429 with a long `Retry-After`, or 403 (over its query quota, e.g. CentralNic and .tv), is left alone until the ban ends instead of being asked for every remaining name; TLDs served by one registry share the limit
 - **Fewer false "available"**: WHOIS answers such as "not available for registration" (.ky) are no longer read as available

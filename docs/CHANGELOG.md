@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-27
+
+### Fixed
+- A UTF-8 BOM at the start of a dictionary file is dropped; before, it stayed on the first word, so a wrong name was checked instead (#31)
+
 ## [1.8.0] - 2026-12-24
 
 ### Added
